@@ -434,7 +434,7 @@ function loop(){
   const est = w.rms > gate ? yin(w.x, w.srd) : null;
   if (est && est.clarity > 0.7) $('heard').textContent = 'Hearing ' + midiName(Math.round(est.midi));
   else if (w.rms <= gate) $('heard').textContent = 'Listening…';
-  tracker.frame(now / 1000, w.rms, est, gate, w.hf);
+  tracker.frame(now / 1000, w.rms, est, gate, w.hf, w.spec, w.srd);
 }
 
 /* ---------- recording check ---------- */

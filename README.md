@@ -14,7 +14,7 @@ Built-in songs are public-domain tunes. Add your own by typing notes (`E4 D4 C4:
 
 ## How it hears notes
 
-Everything runs locally in the page, with no server and no sign-up. The mic signal is downsampled to 16 kHz and run through YIN pitch detection. Onsets come from jumps in loudness or bursts of high-frequency energy from the hammer strike, so repeated notes count separately. One note at a time, so melodies work and chords don't.
+Everything runs locally in the page, with no server and no sign-up. The mic signal is downsampled to 16 kHz. A new note is detected from a spike in spectral flux (new energy appearing across the spectrum) or a jump in loudness from quiet, which catches fast and overlapping playing, including repeated notes. The note's pitch is read from the energy that appeared since the key strike, by matching harmonic patterns, so notes still ringing underneath don't confuse it. YIN pitch detection drives the live "Hearing" readout. One note at a time, so melodies work and chords don't.
 
 The mic needs the page served over https (GitHub Pages works) or opened as a local file in Chrome.
 

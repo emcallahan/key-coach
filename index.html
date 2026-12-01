@@ -417,6 +417,50 @@ function yin(x, sr){
   return {freq, midi: 69 + 12 * Math.log2(freq / 440), clarity: 1 - b};
 }
 
+/* Log-magnitude spectrum of the last N samples (Hann window, radix-2 FFT). Used for onset detection. */
+function makeSpectrum(N){
+  const win = new Float32Array(N), re = new Float32Array(N), im = new Float32Array(N), rev = new Uint32Array(N);
+  const cos = new Float32Array(N / 2), sin = new Float32Array(N / 2), bits = Math.log2(N);
+  for (let i = 0; i < N; i++){ win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N); let r = 0; for (let b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b); rev[i] = r; }
+  for (let i = 0; i < N / 2; i++){ cos[i] = Math.cos(-2 * Math.PI * i / N); sin[i] = Math.sin(-2 * Math.PI * i / N); }
+  return x => {
+    const off = x.length - N;
+    for (let i = 0; i < N; i++){ const j = rev[i]; re[j] = (off + i >= 0 ? x[off + i] : 0) * win[i]; im[j] = 0; }
+    for (let size = 2; size <= N; size <<= 1){
+      const half = size >> 1, stride = N / size;
+      for (let i = 0; i < N; i += size) for (let j = 0; j < half; j++){
+        const wr = cos[j * stride], wi = sin[j * stride], k = i + j, l = k + half;
+        const tr = wr * re[l] - wi * im[l], ti = wr * im[l] + wi * re[l];
+        re[l] = re[k] - tr; im[l] = im[k] - ti; re[k] += tr; im[k] += ti;
+      }
+    }
+    const out = new Float32Array(N / 2);
+    for (let i = 0; i < N / 2; i++) out[i] = Math.log(1 + 200 * Math.sqrt(re[i] * re[i] + im[i] * im[i]));
+    return out;
+  };
+}
+const spectrum512 = makeSpectrum(512);
+
+/* Which note's harmonics best explain a magnitude spectrum (linear, length N/2, bin width srd/N).
+   Run on the energy that appeared since a key strike, it picks out the new note even while
+   earlier notes are still ringing. */
+function spectralPitch(lin, srd){
+  const half = lin.length, binHz = srd / (half * 2);
+  let best = 0, bestM = null, total = 0;
+  for (let m = 43; m <= 100; m++){
+    const f0 = 440 * Math.pow(2, (m - 69) / 12);
+    let sc = 0, w = 1;
+    for (let h = 1; h <= 12; h++, w *= 0.88){
+      const b = f0 * h / binHz; if (b >= half - 2) break;
+      const i = Math.floor(b), fr = b - i;
+      sc += w * (lin[i] * (1 - fr) + lin[i + 1] * fr);
+    }
+    total += sc;
+    if (sc > best){ best = sc; bestM = m; }
+  }
+  return bestM === null || best <= 0 ? null : {midi: bestM, strength: best, share: best / (total || 1)};
+}
+
 /* One analysis frame from a window of raw samples (most recent at the end). */
 const TARGET_SR = 16000;
 function analyzeWindow(raw, sr){
@@ -427,63 +471,79 @@ function analyzeWindow(raw, sr){
   const rn = Math.min(x.length - 1, Math.round(srd * 0.021));
   let s = 0, h = 0;
   for (let i = x.length - rn; i < x.length; i++){ s += x[i] * x[i]; const v = x[i] - x[i - 1]; h += v * v; }
-  return {rms: Math.sqrt(s / rn), hf: Math.sqrt(h / rn), x, srd};
+  return {rms: Math.sqrt(s / rn), hf: Math.sqrt(h / rn), spec: spectrum512(x), x, srd};
 }
 
-/* Turns a stream of frames into note events (onset- and pitch-change-based). */
+function toLin(L){ const o = new Float32Array(L.length); for (let i = 0; i < L.length; i++) o[i] = (Math.exp(L[i]) - 1) / 200; return o; }
+
+/* Turns a stream of frames into note events.
+   A note starts at an onset: a jump in loudness from quiet, or a spike in spectral flux (new energy
+   appearing across the spectrum, which catches fast and overlapping playing). Its pitch is then
+   read from the sound that is new since the strike, checked against YIN. */
 function makeTracker(onNote){
-  let hold = 0, hfHold = 0, lastT = 0;
-  let lastOnset = -1, pending = null, lastMidi = null, lastNoteT = -1, peak = 0, quiet = 0, stable = {m: null, n: 0};
-  function emit(m, t){ lastMidi = m; lastNoteT = t; stable = {m, n: 3}; onNote(m, t); }
-  function settle(force){
+  let lastT = 0, hold = 0, prevSpec = null, prevFlux = 0;
+  const fluxHist = [];
+  let lastOnset = -1, pending = null, lastMidi = null, prevMidi = null, lastNoteT = -1, peak = 0, quiet = 0, stable = {m: null, n: 0};
+  function emit(m, t){ prevMidi = lastMidi; lastMidi = m; lastNoteT = t; stable = {m, n: 2}; onNote(m, t); }
+  function settle(force, t){
     if (!pending) return;
-    const v = pending.votes, n = v.length;
-    if (n >= 3 && v[n-1] === v[n-2] && v[n-2] === v[n-3]){ emit(v[n-1], pending.t0); pending = null; return; }
-    if (n >= 6 || force){
+    const v = pending.votes, n = v.length, age = t - pending.t0;
+    if (n >= 2 && v[n - 1].m === v[n - 2].m){
+      const m = v[n - 1].m;
+      // just after the onset the window still holds the previous note, so a repeat of it needs a later vote
+      if (m !== lastMidi || age >= 0.05 || force){ emit(m, pending.t0); pending = null; return; }
+    }
+    if (force){
       const c = {}; let best = null;
-      for (const m of v){ c[m] = (c[m] || 0) + 1; if (best === null || c[m] > c[best]) best = m; }
-      if (best !== null && c[best] >= 2) emit(best, pending.t0);
+      for (const x of v){ c[x.m] = (c[x.m] || 0) + (x.c > 0.85 ? 1.5 : 1); if (best === null || c[x.m] > c[best]) best = x.m; }
+      if (best !== null && (c[best] >= 1.5 || n === 1)) emit(best, pending.t0);
       pending = null;
     }
   }
   return {
-    frame(t, rms, est, gate, hf){
-      // peak-hold envelope that decays like a piano note; a new key strike jumps above it,
-      // while beating between two ringing notes stays under it
+    frame(t, rms, est, gate, hf, spec, srd){
       const dt = Math.max(0, Math.min(0.1, t - lastT)); lastT = t;
       const prevHold = hold * Math.exp(-dt / 0.45);
       hold = Math.max(rms, prevHold);
-      // upper harmonics die away fast, so a fresh hammer strike shows up as a burst of high-frequency energy
-      hf = hf || 0;
-      const prevHf = hfHold * Math.exp(-dt / 0.2);
-      hfHold = Math.max(hf, prevHf);
+      let flux = 0;
+      if (spec && prevSpec && spec.length === prevSpec.length) for (let i = 2; i < spec.length; i++){ const d = spec[i] - prevSpec[i]; if (d > 0) flux += d; }
+      const before = prevSpec;
+      if (spec) prevSpec = spec;
+      const sorted = fluxHist.slice().sort((a, b) => a - b), med = sorted.length ? sorted[sorted.length >> 1] : 0;
+      fluxHist.push(flux); if (fluxHist.length > 40) fluxHist.shift();
+      const rising = flux > prevFlux; prevFlux = flux;
       const loud = rms > gate;
       if (!loud){
-        if (pending) settle(true);
-        if (++quiet >= 3){ lastMidi = null; peak = 0; stable = {m: null, n: 0}; }
+        if (pending) settle(true, t);
+        if (++quiet >= 3){ lastMidi = null; prevMidi = null; peak = 0; stable = {m: null, n: 0}; }
         return;
       }
       quiet = 0;
       const jump = rms > 1.3 * Math.max(prevHold, gate * 0.6);
-      const burst = hf > 1.6 * prevHf && rms > 0.4 * prevHold;
-      if ((jump || burst) && t - lastOnset > 0.09){
-        if (pending) settle(true);
-        lastOnset = t; peak = rms; pending = {t0: t, votes: [], start: t};
+      const fluxHit = spec && fluxHist.length > 4 && rising && flux > Math.max(30, 1.8 * med);
+      if ((jump || fluxHit) && t - lastOnset > 0.07){
+        if (pending) settle(true, t);
+        lastOnset = t; peak = rms; pending = {t0: t, votes: [], base: before && toLin(before)};
         return;                                   // onset frame still holds the previous sound
       }
       if (rms > peak) peak = rms;
-      const good = est && est.clarity > 0.7;
-      const m = good ? Math.round(est.midi) : null;
+      const m = est && est.clarity > 0.7 ? Math.round(est.midi) : null;
       if (pending){
-        if (m !== null && t - pending.t0 >= 0.03) pending.votes.push(m);
-        if (t - pending.start > 0.3) settle(true); else settle(false);
+        if (t - pending.t0 >= 0.015){
+          let vm = m, vc = m !== null ? est.clarity : 0;
+          if (pending.base && spec && srd){
+            // pitch of the sound that is new since the key strike
+            const lin = toLin(spec), b = pending.base;
+            for (let i = 0; i < lin.length; i++){ const d = lin[i] - b[i]; lin[i] = d > 0 ? d : 0; }
+            const sp = spectralPitch(lin, srd);
+            if (sp && sp.share > 0.03){
+              vm = sp.midi; vc = 0.8;
+            }
+          }
+          if (vm !== null) pending.votes.push({m: vm, c: vc});
+        }
+        settle(t - pending.t0 > 0.25, t);
         return;
-      }
-      if (m === null) return;
-      if (m === stable.m) stable.n++; else stable = {m, n: 1};
-      if (stable.n >= 5 && lastMidi !== null && m !== lastMidi && t - lastNoteT > 0.15 && rms > 0.3 * peak){
-        const up = m - lastMidi;
-        if (![12, 19, 24, 28, 31, 36].includes(up)) emit(m, t);
       }
     }
   };
@@ -508,9 +568,9 @@ async function analyzeRecording(samples, sr, onProgress){
   const gate = Math.max(0.0015, Math.min(floor * 4, top * 0.15), top * 0.04);
   const events = [], tr = makeTracker((midi, t) => events.push({midi, t}));
   for (let i = 0; i < frames.length; i++){
-    const f = frames[i];
-    const est = f.rms > gate ? yin(x.subarray(f.end - win, f.end), srd) : null;
-    tr.frame(f.end / srd, f.rms, est, gate, f.hf);
+    const f = frames[i], seg = x.subarray(f.end - win, f.end);
+    const est = f.rms > gate ? yin(seg, srd) : null;
+    tr.frame(f.end / srd, f.rms, est, gate, f.hf, spectrum512(seg), srd);
     if (onProgress && i % 200 === 0){ onProgress(i / frames.length); await new Promise(r => setTimeout(r, 0)); }
   }
   tr.frame(frames.length * hop / srd + 1, 0, null, gate, 0);
@@ -592,7 +652,7 @@ function melodyFromMidi(noteOns, div, maxNotes){
   return out;
 }
 
-if (typeof module !== 'undefined') module.exports = {noteFromMidi, noteName, midiName, isBlack, parseNotes, notesToText, decimate, yin, analyzeWindow, makeTracker, analyzeRecording, alignNotes, parseMidi, melodyFromMidi, LETTERS};
+if (typeof module !== 'undefined') module.exports = {makeSpectrum, spectralPitch, noteFromMidi, noteName, midiName, isBlack, parseNotes, notesToText, decimate, yin, analyzeWindow, makeTracker, analyzeRecording, alignNotes, parseMidi, melodyFromMidi, LETTERS};
 
 </script>
 <script>
@@ -1032,7 +1092,7 @@ function loop(){
   const est = w.rms > gate ? yin(w.x, w.srd) : null;
   if (est && est.clarity > 0.7) $('heard').textContent = 'Hearing ' + midiName(Math.round(est.midi));
   else if (w.rms <= gate) $('heard').textContent = 'Listening…';
-  tracker.frame(now / 1000, w.rms, est, gate, w.hf);
+  tracker.frame(now / 1000, w.rms, est, gate, w.hf, w.spec, w.srd);
 }
 
 /* ---------- recording check ---------- */

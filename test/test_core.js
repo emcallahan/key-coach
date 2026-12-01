@@ -35,7 +35,7 @@ function liveSim(y, sr, gate){
   for (let end = 4096; end <= y.length; end += hop){
     const w = C.analyzeWindow(y.subarray(end - 4096, end), sr);
     const est = w.rms > gate ? C.yin(w.x, w.srd) : null;
-    tr.frame(end / sr, w.rms, est, gate);
+    tr.frame(end / sr, w.rms, est, gate, w.hf, w.spec, w.srd);
   }
   return events;
 }
