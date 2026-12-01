@@ -14,7 +14,7 @@ Built-in songs are public-domain tunes. Add your own by typing notes (`E4 D4 C4:
 
 ## How it hears notes
 
-Everything runs locally in the page, with no server and no sign-up. The mic signal is downsampled to 16 kHz. A new note is detected from a spike in spectral flux (new energy appearing across the spectrum) or a jump in loudness from quiet, which catches fast and overlapping playing, including repeated notes. The note's pitch is read from the energy that appeared since the key strike, by matching harmonic patterns, so notes still ringing underneath don't confuse it. YIN pitch detection drives the live "Hearing" readout. One note at a time, so melodies work and chords don't.
+Everything runs locally in the page, with no server and no sign-up. The mic signal is downsampled to 16 kHz. A new note starts at a jump in loudness from quiet or a spike in spectral flux, measured against the last few frames so echoes and the wobble of a ringing note don't count. The note's pitch is read from the energy that appeared since the key strike, by matching harmonic patterns, and only sounds with a clear pitch are accepted. Overtones of a note that's still ringing are ignored unless most of what's sounding is new. One note at a time, so melodies work and chords don't.
 
 The mic needs the page served over https (GitHub Pages works) or opened as a local file in Chrome.
 
@@ -25,6 +25,8 @@ The mic needs the page served over https (GitHub Pages works) or opened as a loc
 ```
 python3 build.py              # writes index.html
 node test/test_core.js        # pitch detection tests on synthetic piano audio
+node test/realistic_test.js   # piano with string beating and room echo, plus clicks and thumps in the silences
+node test/fast_test.js        # 4 to 9 notes a second, detached, legato and pedal
 node test/make_media.js       # test WAVs and a MIDI file for the browser test
 python3 test/ui.py            # drives the page in headless Chrome with a fake mic (needs playwright)
 ```

@@ -481,70 +481,89 @@ function toLin(L){ const o = new Float32Array(L.length); for (let i = 0; i < L.l
    appearing across the spectrum, which catches fast and overlapping playing). Its pitch is then
    read from the sound that is new since the strike, checked against YIN. */
 function makeTracker(onNote){
-  let lastT = 0, hold = 0, prevSpec = null, prevFlux = 0;
-  const fluxHist = [];
-  let lastOnset = -1, pending = null, lastMidi = null, prevMidi = null, lastNoteT = -1, peak = 0, quiet = 0, stable = {m: null, n: 0};
-  function emit(m, t){ prevMidi = lastMidi; lastMidi = m; lastNoteT = t; stable = {m, n: 2}; onNote(m, t); }
+  const HARM_UP = [12, 19, 24, 28, 31, 34, 36, 38, 40];      // a note's own overtones, in semitones above it
+  let lastT = 0, hold = 0, hfHold = 0, prevFlux = 0, lastOnset = -1, pending = null, quiet = 0;
+  const specHist = [], fluxHist = [], recent = [];          // recent: notes emitted in the last couple of seconds
+  function emit(m, t){ recent.push({m, t}); while (recent.length > 8) recent.shift(); onNote(m, t); }
+  function accept(m){
+    const p = pending, t0 = p.t0;
+    if (p.strong) return true;
+    for (const r of recent){
+      if (t0 - r.t > 1.2) continue;
+      // overtones of a note that's still ringing grow in and bounce around the room; they are not new notes
+      // (unless most of what's sounding is new, which an echo never is)
+      if (HARM_UP.includes(m - r.m) && p.newMax < 0.35) return false;
+      if (m === r.m && t0 - r.t < 0.3 && p.newMax < 0.35) return false;
+    }
+    const last = recent[recent.length - 1];
+    if (last && t0 - last.t < 0.15 && p.newMax < 0.35) return false;   // echo of the strike just before
+    return true;
+  }
   function settle(force, t){
     if (!pending) return;
     const v = pending.votes, n = v.length, age = t - pending.t0;
-    if (n >= 2 && v[n - 1].m === v[n - 2].m){
-      const m = v[n - 1].m;
+    let pick = null;
+    if (n >= 2 && v[n - 1] === v[n - 2]){
+      const last = recent[recent.length - 1];
       // just after the onset the window still holds the previous note, so a repeat of it needs a later vote
-      if (m !== lastMidi || age >= 0.05 || force){ emit(m, pending.t0); pending = null; return; }
+      if (!last || v[n - 1] !== last.m || age >= 0.05 || force) pick = v[n - 1];
     }
-    if (force){
+    if (pick === null && force && n){
       const c = {}; let best = null;
-      for (const x of v){ c[x.m] = (c[x.m] || 0) + (x.c > 0.85 ? 1.5 : 1); if (best === null || c[x.m] > c[best]) best = x.m; }
-      if (best !== null && (c[best] >= 1.5 || n === 1)) emit(best, pending.t0);
-      pending = null;
+      for (const m of v){ c[m] = (c[m] || 0) + 1; if (best === null || c[m] > c[best]) best = m; }
+      if (c[best] >= 2 || n === 1) pick = best;
     }
+    if (pick !== null){ if (accept(pick)) emit(pick, pending.t0); pending = null; }
+    else if (force) pending = null;
   }
   return {
     frame(t, rms, est, gate, hf, spec, srd){
       const dt = Math.max(0, Math.min(0.1, t - lastT)); lastT = t;
-      const prevHold = hold * Math.exp(-dt / 0.45);
-      hold = Math.max(rms, prevHold);
-      let flux = 0;
-      if (spec && prevSpec && spec.length === prevSpec.length) for (let i = 2; i < spec.length; i++){ const d = spec[i] - prevSpec[i]; if (d > 0) flux += d; }
-      const before = prevSpec;
-      if (spec) prevSpec = spec;
+      const prevHold = hold * Math.exp(-dt / 0.45), prevHf = hfHold * Math.exp(-dt / 0.2);
+      hold = Math.max(rms, prevHold); hfHold = Math.max(hf || 0, prevHf);
+      // spectral flux against the loudest of the last three frames, so echoes and wobble in a
+      // ringing note don't count as new sound
+      let flux = 0, ref = null;
+      if (spec && specHist.length){
+        ref = new Float32Array(spec.length);
+        for (const h of specHist) for (let i = 0; i < ref.length; i++) if (h[i] > ref[i]) ref[i] = h[i];
+        for (let i = 2; i < spec.length; i++){ const d = spec[i] - ref[i]; if (d > 0) flux += d; }
+      }
+      if (spec){ specHist.push(spec); if (specHist.length > 3) specHist.shift(); }
       const sorted = fluxHist.slice().sort((a, b) => a - b), med = sorted.length ? sorted[sorted.length >> 1] : 0;
       fluxHist.push(flux); if (fluxHist.length > 40) fluxHist.shift();
       const rising = flux > prevFlux; prevFlux = flux;
-      const loud = rms > gate;
-      if (!loud){
+      if (!(rms > gate)){
         if (pending) settle(true, t);
-        if (++quiet >= 3){ lastMidi = null; prevMidi = null; peak = 0; stable = {m: null, n: 0}; }
+        quiet++;
         return;
       }
       quiet = 0;
       const jump = rms > 1.3 * Math.max(prevHold, gate * 0.6);
-      const fluxHit = spec && fluxHist.length > 4 && rising && flux > Math.max(30, 1.8 * med);
-      if ((jump || fluxHit) && t - lastOnset > 0.07){
+      const burst = (hf || 0) > 1.6 * prevHf && rms > 0.4 * prevHold;
+      const thr = Math.max(30, 1.8 * med);
+      const fluxHit = spec && fluxHist.length > 4 && rising && flux > thr;
+      if ((jump || fluxHit) && t - lastOnset > 0.08){
         if (pending) settle(true, t);
-        lastOnset = t; peak = rms; pending = {t0: t, votes: [], base: before && toLin(before)};
+        lastOnset = t;
+        pending = {t0: t, votes: [], base: ref && toLin(ref), strong: jump || burst || flux > 2.5 * thr, newMax: 0};
         return;                                   // onset frame still holds the previous sound
       }
-      if (rms > peak) peak = rms;
-      const m = est && est.clarity > 0.7 ? Math.round(est.midi) : null;
-      if (pending){
-        if (t - pending.t0 >= 0.015){
-          let vm = m, vc = m !== null ? est.clarity : 0;
-          if (pending.base && spec && srd){
-            // pitch of the sound that is new since the key strike
-            const lin = toLin(spec), b = pending.base;
-            for (let i = 0; i < lin.length; i++){ const d = lin[i] - b[i]; lin[i] = d > 0 ? d : 0; }
-            const sp = spectralPitch(lin, srd);
-            if (sp && sp.share > 0.03){
-              vm = sp.midi; vc = 0.8;
-            }
-          }
-          if (vm !== null) pending.votes.push({m: vm, c: vc});
+      if (!pending) return;
+      if (t - pending.t0 >= 0.015 && est && est.clarity > 0.7){        // only sounds with a real pitch count
+        let vm = Math.round(est.midi);
+        if (pending.base && spec && srd){
+          // pitch of the sound that is new since the key strike
+          const lin = toLin(spec), b = pending.base; let tot = 0, nw = 0;
+          for (let i = 0; i < lin.length; i++){ tot += lin[i]; const d = lin[i] - b[i]; lin[i] = d > 0 ? d : 0; nw += lin[i]; }
+          const ratio = tot > 0 ? nw / tot : 0; if (ratio > pending.newMax) pending.newMax = ratio;
+          const sp = ratio > 0.08 ? spectralPitch(lin, srd) : null;
+          // with other notes still sounding, only trust a pitch found in the new sound itself
+          vm = sp && sp.share > 0.05 ? sp.midi : null;
         }
-        settle(t - pending.t0 > 0.25, t);
-        return;
+        if (vm !== null) pending.votes.push(vm);
       }
+      settle(t - pending.t0 > 0.25, t);
     }
   };
 }
