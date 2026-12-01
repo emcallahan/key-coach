@@ -1,0 +1,4 @@
+test/*.wav
+test/*.mid
+shots/
+__pycache__/
