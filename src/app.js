@@ -341,6 +341,11 @@ async function keepAwake(on){
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && listening) keepAwake(true); });
 
+/* ---------- ask the browser not to clear saved songs ---------- */
+function keepStorage(){
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then(p => { if (!p) navigator.storage.persist(); }).catch(() => {}); } catch (e) {}
+}
+
 /* ---------- full screen ---------- */
 const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
 const standalone = () => { try { return matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true; } catch (e) { return false; } };
@@ -488,7 +493,7 @@ function saveSong(){
   if (!p.notes.length){ $('edMsg').textContent = 'Add at least one note.'; return; }
   if (editing){ editing.title = title; editing.src = src; const c = custom.find(x => x.id === editing.id); if (c){ c.title = title; c.src = src; } }
   else { editing = {id: 'my' + Date.now().toString(36), title, src, blurb: 'Your song'}; custom.push(editing); }
-  store.set('songs', custom);
+  store.set('songs', custom); keepStorage();
   closeSheet('editor');
   if (mode === 'free') mode = 'practice';
   loadSong(editing.id);
@@ -612,6 +617,7 @@ window.addEventListener('orientationchange', () => { clearTimeout(rt); rt = setT
 
 bindSettings();
 syncFs();
+if (standalone() || custom.length) keepStorage();
 mode = store.get('mode', 'practice') === 'free' ? 'free' : 'practice';
 loadSong(store.get('last', 'mary'));
 }
