@@ -8,6 +8,8 @@ A beginner keyboard practice app that runs in the browser. Pick a song, and it l
 - **Free play**: lights up and names whatever key you play. Handy for finding middle C.
 - **Check a recording**: grades a voice memo or video of you playing the song and lists the spots to work on.
 
+Turn your phone sideways for a big-keyboard layout that fills the screen with two-plus octaves. The full-screen button hides the browser bars on Android; on iPhone, add the page to your Home Screen to get the same effect. The screen stays awake while it's listening.
+
 Built-in songs are public-domain tunes. Add your own by typing notes (`E4 D4 C4:2`, where C4 is middle C) or importing a MIDI file.
 
 ## How it hears notes

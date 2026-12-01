@@ -2,7 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c0c0e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Key Coach">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
 <title>Key Coach</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -33,11 +41,11 @@ button{cursor:pointer}
 .wrap{max-width:1040px;margin:0 auto;padding:0 max(4vw,14px)}
 /* top bar */
 .top{display:flex;align-items:center;gap:12px;padding-block:12px 8px}
-.brand{font:700 20px/1.1 var(--serif);letter-spacing:-.01em;white-space:nowrap}
+.brand{flex:none;font:700 20px/1.1 var(--serif);letter-spacing:-.01em;white-space:nowrap}
 .brand i{display:inline-block;width:10px;height:10px;background:var(--felt);border-radius:2px;margin-right:7px;vertical-align:1px}
-.songbtn{margin-left:auto;display:flex;align-items:center;gap:8px;min-height:44px;max-width:70%;padding:6px 12px 6px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);text-align:left}
+.songbtn{flex:0 1 auto;display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 12px 6px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);text-align:left}
 .songbtn span{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.songbtn small{color:var(--mute);white-space:nowrap}
+.songbtn small{color:var(--mute);white-space:nowrap;flex:none}
 .songbtn svg{flex:none}
 .tabs{display:flex;gap:4px;padding:4px;background:var(--soft);border-radius:12px;margin-bottom:12px}
 .tabs button{flex:1;min-height:40px;border:0;border-radius:9px;background:transparent;font-weight:600;font-size:15px;color:var(--mute);padding:6px 4px}
@@ -60,8 +68,9 @@ button{cursor:pointer}
 .bignote small{font:600 13px/1 var(--sans);opacity:.9;margin-top:6px}
 .bignote.idle{background:var(--soft);color:var(--mute);box-shadow:none}
 .bignote.won{background:var(--ok)}
-.where{margin:0;font-size:16px;color:var(--ink)}
-.fb{margin:6px 0 0;font-weight:600;min-height:1.5em;color:var(--mute)}
+.where{margin:0;font-size:16px;color:var(--ink)}.where:empty{display:none}
+.fb{font-size:17px}
+.fb{margin:6px 0 0;font-weight:600;color:var(--mute)}
 .fb.ok{color:var(--ok)}.fb.bad{color:var(--bad)}
 .staffwrap{grid-column:1/-1}
 #staff{display:block;width:100%;height:auto;max-height:170px}
@@ -170,20 +179,64 @@ textarea.t{font:15px/1.5 ui-monospace,Menlo,Consolas,monospace;resize:vertical}
   .now{grid-template-columns:auto minmax(0,.9fr) minmax(0,1.3fr);padding:16px}
   .staffwrap{grid-column:auto}
 }
+.fsbtn{flex:none;width:44px;height:44px;display:grid;place-items:center;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:0}
+.top .songbtn{margin-left:auto}
+body{padding-top:env(safe-area-inset-top)}
+details.settings{padding-bottom:max(40px,env(safe-area-inset-bottom))}
+/* sideways phone: keyboard fills the bottom, note card and controls share one row */
+@media (orientation:landscape) and (max-height:560px){
+  body{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto minmax(110px,1fr);grid-template-areas:"bar bar" "main ctrl" "keys keys";
+    height:100vh;height:100dvh;overflow:hidden;column-gap:10px;
+    padding:max(6px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left))}
+  .wrap{display:contents}
+  .topbar{grid-area:bar;display:flex;align-items:center;gap:8px;padding-bottom:6px}
+  .top{display:contents}.brand{display:none}
+  .top .songbtn{order:1;margin:0;flex:0 1 34%;min-height:40px;padding:4px 10px}
+  .tabs{order:2;flex:1;margin:0;max-width:440px;padding:3px}.tabs button{min-height:34px;font-size:14px}
+  .fsbtn{order:3;margin-left:auto;width:40px;height:40px}
+  .strip,details.settings,.kcap{display:none}
+  .now,#donePanel,#checkPanel{grid-area:main;margin:0;max-height:48vh;max-height:48dvh;overflow:auto;align-self:start}
+  .now{grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);padding:6px 10px;gap:0 12px;border-radius:14px}
+  .tabs .wide{display:none}.tabs .narrow{display:inline}
+  .bignote{width:70px;border-radius:12px}.bignote span{font-size:42px}.bignote small{font-size:10px;margin-top:3px}
+  .where{font-size:13px;line-height:1.3}.fb{font-size:15px;line-height:1.3;margin-top:3px;min-height:0}
+  .staffwrap{grid-column:auto}#staff{max-height:84px}
+  #donePanel,#checkPanel{padding:10px 12px}.panel h2{font-size:20px}.score{font-size:32px}
+  .controls{grid-area:ctrl;display:grid;grid-template-columns:1fr 1fr;align-content:start;gap:6px;padding:0;width:184px}
+  .controls .btn{min-height:40px;padding:6px 8px;font-size:15px}
+  #micBtn{grid-column:1/-1}
+  .meter{grid-column:1/-1;min-height:20px;padding:0;gap:6px}.heard{min-width:0;font-size:13px}
+  .controls .msg{grid-column:1/-1;font-size:13px;padding:6px 8px;max-height:30vh;overflow:auto}
+  .housing{grid-area:keys;display:flex;flex-direction:column;min-height:0;margin:8px calc(-1 * max(12px,env(safe-area-inset-right))) 0 calc(-1 * max(12px,env(safe-area-inset-left)));
+    padding:0 env(safe-area-inset-right) max(6px,env(safe-area-inset-bottom)) env(safe-area-inset-left)}
+  .kbs{flex:1;min-height:0;padding:16px 8px 0}
+  .kb{height:100%}
+}
+@media (orientation:landscape) and (max-height:560px) and (max-width:720px){
+  .controls{width:156px}.controls .btn{font-size:14px;padding:6px 4px}
+  .bignote{width:60px}.bignote span{font-size:36px}.bignote small{display:none}
+}
+@media (max-width:430px){.songbtn small{display:none}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
 <body>
 <div class="wrap">
+  <div class="topbar">
   <header class="top">
     <div class="brand"><i></i>Key Coach</div>
     <button class="songbtn" id="songBtn" aria-haspopup="dialog"><span id="songTitle">Loading…</span><small id="songMeta"></small>
       <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    <button class="fsbtn" id="fsBtn" aria-label="Full screen" title="Full screen">
+      <svg class="fs-in" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8V3h5M12 3h5v5M17 12v5h-5M8 17H3v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <svg class="fs-out" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" style="display:none"><path d="M8 3v5H3M17 8h-5V3M12 17v-5h5M3 12h5v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
   </header>
   <div class="tabs" role="tablist" aria-label="Mode">
     <button role="tab" id="tab-practice" data-mode="practice" aria-selected="true">Practice</button>
     <button role="tab" id="tab-free" data-mode="free" aria-selected="false">Free play</button>
     <button role="tab" id="tab-check" data-mode="check" aria-selected="false"><span class="wide">Check a recording</span><span class="narrow">Recording</span></button>
+  </div>
   </div>
 
   <div class="strip" id="strip" aria-label="Notes in this song"></div>
@@ -191,7 +244,7 @@ textarea.t{font:15px/1.5 ui-monospace,Menlo,Consolas,monospace;resize:vertical}
   <section class="now" id="now">
     <button class="bignote" id="bigNote" aria-label="Hear this note"><span id="bigLetter">C</span><small id="bigSub">C4</small></button>
     <div>
-      <p class="where" id="where">Play the highlighted key.</p>
+      <p class="where" id="where"></p>
       <p class="fb" id="fb" aria-live="polite"></p>
     </div>
     <div class="staffwrap"><svg id="staff" viewBox="0 0 360 146" role="img" aria-label="Staff showing the notes"></svg></div>
@@ -227,7 +280,9 @@ textarea.t{font:15px/1.5 ui-monospace,Menlo,Consolas,monospace;resize:vertical}
     <div class="meter" id="meter"><div class="lvl" aria-hidden="true"><i id="lvl"></i><b id="gateMark"></b></div><span class="heard" id="heard">Mic off</span></div>
     <p class="msg" id="micMsg" hidden></p>
   </section>
+</div>
 
+<div class="wrap">
   <details class="settings" id="settings">
     <summary>Settings and help</summary>
     <div class="set">
@@ -250,6 +305,16 @@ textarea.t{font:15px/1.5 ui-monospace,Menlo,Consolas,monospace;resize:vertical}
       <p>Open the song list and choose Add your own song. Type notes like <code>E4 D4 C4 D4 E4 E4 E4:2</code>, where C4 is middle C, <code>F#4</code> or <code>Bb3</code> are black keys, and <code>:2</code> or <code>:0.5</code> make a note longer or shorter. You can also import a MIDI file and the app pulls out the melody.</p>
     </div>
   </details>
+</div>
+
+<div class="sheet" id="fsHelp" hidden role="dialog" aria-modal="true" aria-labelledby="fsTitle">
+  <div class="card">
+    <div class="cardhead"><h2 id="fsTitle">Full screen</h2><button class="x" id="fsHelpClose" aria-label="Close">×</button></div>
+    <p>This browser won't let a web page take over the whole screen. Add Key Coach to your Home Screen instead and open it from there. It runs without the browser bars, and turning your phone sideways gives you the big keyboard.</p>
+    <p><b>iPhone:</b> in Safari tap the Share button, then <b>Add to Home Screen</b>.</p>
+    <p><b>Android:</b> in Chrome tap the ⋮ menu, then <b>Add to Home screen</b> or <b>Install app</b>.</p>
+    <p class="hint">Turning the phone sideways switches to the big-keyboard layout even in the browser.</p>
+  </div>
 </div>
 
 <div class="sheet" id="lib" hidden role="dialog" aria-modal="true" aria-labelledby="libTitle">
@@ -559,28 +624,10 @@ const BUILTIN = [
 ];
 const allSongs = () => BUILTIN.concat(custom.map(c => Object.assign({group: 'My songs', custom: true}, c)));
 
-const PC_SPOT = [
-  'the white key just left of the two black keys', 'the first black key of the pair', 'the white key between the two black keys',
-  'the second black key of the pair', 'the white key just right of the two black keys', 'the white key just left of the three black keys',
-  'the first of the three black keys', 'the white key between the 1st and 2nd of the three black keys', 'the middle one of the three black keys',
-  'the white key between the 2nd and 3rd of the three black keys', 'the last of the three black keys', 'the white key just right of the three black keys'
-];
 const pcOf = m => ((m % 12) + 12) % 12;
 const pcEq = (a, b) => pcOf(a) === pcOf(b);
 const letterOf = n => LETTERS[n.l] + (n.a > 0 ? '♯' : n.a < 0 ? '♭' : '');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-
-function whereText(n){
-  const m = n.midi;
-  const spot = PC_SPOT[pcOf(m)];
-  let oct;
-  if (m === 60) oct = 'This one is middle C.';
-  else if (m > 60 && m < 72) oct = 'Use the one just above middle C.';
-  else if (m >= 72 && m < 84) oct = 'One octave above middle C.';
-  else if (m >= 48 && m < 60) oct = 'Just below middle C.';
-  else oct = m < 48 ? 'Well below middle C.' : 'High up, two octaves above middle C.';
-  return spot.charAt(0).toUpperCase() + spot.slice(1) + '. ' + oct;
-}
 
 /* ---------- state ---------- */
 const startTip = 'Tap Start listening, then play the blue key.';
@@ -667,21 +714,33 @@ function reset(regen){
 }
 
 /* ---------- keyboard ---------- */
-function kbRange(){
-  if (mode === 'free') return [48, 84];
-  if (!notes.length) return [60, 72];
-  let lo = Math.min(...notes.map(n => n.midi)), hi = Math.max(...notes.map(n => n.midi));
-  while (![0, 5].includes(pcOf(lo))) lo--;           // start on a C or F
-  if (isBlack(hi)) hi++;
-  while (![4, 11, 0].includes(pcOf(hi))) hi++;      // end on an E, B or C
-  if (hi - lo < 12) hi = lo + 12;
+const stageMode = () => window.innerWidth > window.innerHeight && window.innerHeight <= 560;
+function kbRange(avail){
+  let lo, hi;
+  if (mode === 'free'){ lo = 48; hi = 84; }
+  else if (!notes.length){ lo = 60; hi = 72; }
+  else {
+    lo = Math.min(...notes.map(n => n.midi)); hi = Math.max(...notes.map(n => n.midi));
+    while (![0, 5].includes(pcOf(lo))) lo--;           // start on a C or F
+    if (isBlack(hi)) hi++;
+    while (![4, 11, 0].includes(pcOf(hi))) hi++;      // end on an E, B or C
+    if (hi - lo < 12) hi = lo + 12;
+  }
+  // when there's room (sideways phone, big screens) add keys on both sides so it looks like the real keyboard
+  const want = Math.floor(avail / (stageMode() ? 42 : 50));
+  let w = 0; for (let m = lo; m <= hi; m++) if (!isBlack(m)) w++;
+  for (let i = 0; w < want && (lo > 21 || hi < 108); i++, w++){
+    if ((i % 2 === 0 && hi < 108) || lo <= 21){ hi++; while (isBlack(hi)) hi++; }
+    else { lo--; while (isBlack(lo)) lo--; }
+  }
   return [lo, hi];
 }
 function buildKeyboard(){
-  [kbLo, kbHi] = kbRange();
   const box = $('kbs'), kb = $('kb');
+  const cs = getComputedStyle(box);
+  const avail = (box.clientWidth || 360) - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0);
+  [kbLo, kbHi] = kbRange(avail);
   const whites = []; for (let m = kbLo; m <= kbHi; m++) if (!isBlack(m)) whites.push(m);
-  const avail = (box.clientWidth || 360) - 2 * Math.max(10, window.innerWidth * 0.03);
   const wk = Math.max(36, Math.min(76, avail / whites.length)), bw = wk * 0.6;
   kb.style.width = (wk * whites.length) + 'px';
   let html = '';
@@ -765,7 +824,7 @@ function staffSVG(items, emptyText){
 function setFb(text, cls){ const el = $('fb'); el.textContent = text; el.className = 'fb' + (cls ? ' ' + cls : ''); }
 function render(){
   $('songTitle').textContent = song ? song.title : '';
-  $('songMeta').textContent = song ? notes.length + ' notes' : '';
+  $('songMeta').textContent = !song ? '' : (mode === 'practice' && pos > 0 && !done) ? `${pos} of ${notes.length}` : notes.length + ' notes';
   ['practice', 'free', 'check'].forEach(m => $('tab-' + m).setAttribute('aria-selected', String(m === mode)));
   $('now').hidden = mode === 'check' || (mode === 'practice' && done);
   $('donePanel').hidden = !(mode === 'practice' && done);
@@ -800,7 +859,7 @@ function renderNow(){
     big.className = 'bignote' + (n ? '' : ' idle');
     $('bigLetter').textContent = n ? letterOf(n) : '?';
     $('bigSub').textContent = n ? noteName(n) : 'play a key';
-    $('where').textContent = n ? whereText(n) : 'Play any key and it lights up here, with its name and where it sits on the staff. A good way to find middle C.';
+    $('where').textContent = n ? '' : 'Play any key and it lights up here with its name and its spot on the staff.';
     staffSVG(freeHist.slice(-6).map((h, i, a) => ({n: h, cls: i === a.length - 1 ? 'cur' : 'dim'})), 'Waiting for a note…');
     return;
   }
@@ -810,7 +869,7 @@ function renderNow(){
   big.className = 'bignote';
   $('bigLetter').textContent = letterOf(n);
   $('bigSub').textContent = noteName(n) + (isBlack(n.midi) ? ' · black key' : ' · white key');
-  $('where').textContent = whereText(n);
+  $('where').textContent = '';
   const from = Math.max(0, pos - 1), items = [];
   for (let i = from; i < Math.min(notes.length, from + 6); i++) items.push({n: notes[i], cls: i === pos ? 'cur' : i < pos ? 'dim' : ''});
   staffSVG(items);
@@ -868,6 +927,37 @@ function finish(){
   setTimeout(() => { try { ensureAudio(); [0, 4, 7, 12].forEach((d, i) => tone(72 + d, ac.currentTime + i * 0.09, 0.3)); mutedUntil = performance.now() + 1200; } catch (e) {} }, 250);
 }
 
+/* ---------- keep the screen on while listening ---------- */
+let wakeLock = null;
+async function keepAwake(on){
+  try {
+    if (on && !wakeLock && navigator.wakeLock){ wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
+    else if (!on && wakeLock){ const w = wakeLock; wakeLock = null; await w.release(); }
+  } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && listening) keepAwake(true); });
+
+/* ---------- full screen ---------- */
+const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+const standalone = () => { try { return matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true; } catch (e) { return false; } };
+async function toggleFull(){
+  const d = document, el = d.documentElement;
+  if (fsEl()){ try { await (d.exitFullscreen || d.webkitExitFullscreen).call(d); } catch (e) {} return; }
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!req){ openSheet('fsHelp'); return; }
+  try { await req.call(el, {navigationUI: 'hide'}); } catch (e) { openSheet('fsHelp'); return; }
+  try { await screen.orientation.lock('landscape'); } catch (e) {}
+}
+function syncFs(){
+  const b = $('fsBtn'); if (!b) return;
+  const on = !!fsEl();
+  b.hidden = standalone() && !on;
+  b.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen');
+  b.querySelector('.fs-in').style.display = on ? 'none' : '';
+  b.querySelector('.fs-out').style.display = on ? '' : 'none';
+}
+['fullscreenchange', 'webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, () => { syncFs(); setTimeout(buildKeyboard, 200); }));
+
 /* ---------- microphone ---------- */
 let stream = null, analyser = null, abuf = null, tracker = null, raf = 0, floor = 0.002, calib = null, listening = false;
 const gateNow = () => Math.max(0.0025, floor * (12 - settings.sens));
@@ -889,7 +979,7 @@ async function startMic(){
   src.connect(analyser);
   abuf = new Float32Array(analyser.fftSize);
   tracker = makeTracker(m => { if (performance.now() >= mutedUntil) onNote(m); });
-  listening = true;
+  listening = true; keepAwake(true);
   if ($('fb').textContent === startTip) setFb('', '');
   $('micBtn').textContent = 'Stop listening'; $('micBtn').classList.add('live');
   calibrate();
@@ -897,7 +987,7 @@ async function startMic(){
 }
 function calibrate(){ calib = {until: performance.now() + 700, vals: []}; $('heard').textContent = 'Hush, measuring…'; }
 function stopMic(){
-  listening = false; cancelAnimationFrame(raf);
+  listening = false; cancelAnimationFrame(raf); keepAwake(false);
   if (stream) stream.getTracks().forEach(t => t.stop());
   stream = null; analyser = null;
   $('micBtn').textContent = 'Start listening'; $('micBtn').classList.remove('live');
@@ -964,7 +1054,7 @@ function showCheck(events){
 
 /* ---------- library and editor ---------- */
 function openSheet(id){ $(id).hidden = false; document.body.style.overflow = 'hidden'; const c = $(id).querySelector('.x'); if (c) c.focus(); }
-function closeSheet(id){ $(id).hidden = true; if ($('lib').hidden && $('editor').hidden) document.body.style.overflow = ''; }
+function closeSheet(id){ $(id).hidden = true; if ($('lib').hidden && $('editor').hidden && $('fsHelp').hidden) document.body.style.overflow = ''; }
 function renderLib(){
   const groups = {};
   allSongs().forEach(s => (groups[s.group] = groups[s.group] || []).push(s));
@@ -1036,7 +1126,7 @@ $('songBtn').addEventListener('click', () => { renderLib(); openSheet('lib'); })
 $('libClose').addEventListener('click', () => closeSheet('lib'));
 $('edClose').addEventListener('click', () => closeSheet('editor'));
 ['lib', 'editor'].forEach(id => $(id).addEventListener('click', e => { if (e.target.id === id) closeSheet(id); }));
-document.addEventListener('keydown', e => { if (e.key === 'Escape'){ closeSheet('lib'); closeSheet('editor'); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape'){ closeSheet('lib'); closeSheet('editor'); closeSheet('fsHelp'); } });
 $('libList').addEventListener('click', e => {
   const ed = e.target.closest('[data-edit]');
   if (ed){ e.stopPropagation(); openEditor(custom.find(c => c.id === ed.dataset.edit)); return; }
@@ -1080,6 +1170,9 @@ $('strip').addEventListener('click', e => {
   if (mode === 'check' && checkMarks && checkMarks[i] && checkMarks[i].s === 'wrong') setTimeout(() => flash(checkMarks[i].p, 'miss', 900), 350);
 });
 $('micBtn').addEventListener('click', () => listening ? stopMic() : startMic());
+$('fsBtn').addEventListener('click', toggleFull);
+$('fsHelpClose').addEventListener('click', () => closeSheet('fsHelp'));
+$('fsHelp').addEventListener('click', e => { if (e.target.id === 'fsHelp') closeSheet('fsHelp'); });
 $('hearBtn').addEventListener('click', () => {
   if (mode === 'free'){ playSeq(freeHist.slice(-24), (i, n) => { if (n) flash(n.midi, 'on', 300); }); return; }
   const start = (mode === 'practice' && !done) ? pos : 0;
@@ -1111,8 +1204,10 @@ function bindSettings(){
 }
 let rt = 0;
 window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(buildKeyboard, 150); });
+window.addEventListener('orientationchange', () => { clearTimeout(rt); rt = setTimeout(buildKeyboard, 350); });
 
 bindSettings();
+syncFs();
 mode = store.get('mode', 'practice') === 'free' ? 'free' : 'practice';
 loadSong(store.get('last', 'mary'));
 }

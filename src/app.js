@@ -28,28 +28,10 @@ const BUILTIN = [
 ];
 const allSongs = () => BUILTIN.concat(custom.map(c => Object.assign({group: 'My songs', custom: true}, c)));
 
-const PC_SPOT = [
-  'the white key just left of the two black keys', 'the first black key of the pair', 'the white key between the two black keys',
-  'the second black key of the pair', 'the white key just right of the two black keys', 'the white key just left of the three black keys',
-  'the first of the three black keys', 'the white key between the 1st and 2nd of the three black keys', 'the middle one of the three black keys',
-  'the white key between the 2nd and 3rd of the three black keys', 'the last of the three black keys', 'the white key just right of the three black keys'
-];
 const pcOf = m => ((m % 12) + 12) % 12;
 const pcEq = (a, b) => pcOf(a) === pcOf(b);
 const letterOf = n => LETTERS[n.l] + (n.a > 0 ? '♯' : n.a < 0 ? '♭' : '');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-
-function whereText(n){
-  const m = n.midi;
-  const spot = PC_SPOT[pcOf(m)];
-  let oct;
-  if (m === 60) oct = 'This one is middle C.';
-  else if (m > 60 && m < 72) oct = 'Use the one just above middle C.';
-  else if (m >= 72 && m < 84) oct = 'One octave above middle C.';
-  else if (m >= 48 && m < 60) oct = 'Just below middle C.';
-  else oct = m < 48 ? 'Well below middle C.' : 'High up, two octaves above middle C.';
-  return spot.charAt(0).toUpperCase() + spot.slice(1) + '. ' + oct;
-}
 
 /* ---------- state ---------- */
 const startTip = 'Tap Start listening, then play the blue key.';
@@ -136,21 +118,33 @@ function reset(regen){
 }
 
 /* ---------- keyboard ---------- */
-function kbRange(){
-  if (mode === 'free') return [48, 84];
-  if (!notes.length) return [60, 72];
-  let lo = Math.min(...notes.map(n => n.midi)), hi = Math.max(...notes.map(n => n.midi));
-  while (![0, 5].includes(pcOf(lo))) lo--;           // start on a C or F
-  if (isBlack(hi)) hi++;
-  while (![4, 11, 0].includes(pcOf(hi))) hi++;      // end on an E, B or C
-  if (hi - lo < 12) hi = lo + 12;
+const stageMode = () => window.innerWidth > window.innerHeight && window.innerHeight <= 560;
+function kbRange(avail){
+  let lo, hi;
+  if (mode === 'free'){ lo = 48; hi = 84; }
+  else if (!notes.length){ lo = 60; hi = 72; }
+  else {
+    lo = Math.min(...notes.map(n => n.midi)); hi = Math.max(...notes.map(n => n.midi));
+    while (![0, 5].includes(pcOf(lo))) lo--;           // start on a C or F
+    if (isBlack(hi)) hi++;
+    while (![4, 11, 0].includes(pcOf(hi))) hi++;      // end on an E, B or C
+    if (hi - lo < 12) hi = lo + 12;
+  }
+  // when there's room (sideways phone, big screens) add keys on both sides so it looks like the real keyboard
+  const want = Math.floor(avail / (stageMode() ? 42 : 50));
+  let w = 0; for (let m = lo; m <= hi; m++) if (!isBlack(m)) w++;
+  for (let i = 0; w < want && (lo > 21 || hi < 108); i++, w++){
+    if ((i % 2 === 0 && hi < 108) || lo <= 21){ hi++; while (isBlack(hi)) hi++; }
+    else { lo--; while (isBlack(lo)) lo--; }
+  }
   return [lo, hi];
 }
 function buildKeyboard(){
-  [kbLo, kbHi] = kbRange();
   const box = $('kbs'), kb = $('kb');
+  const cs = getComputedStyle(box);
+  const avail = (box.clientWidth || 360) - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0);
+  [kbLo, kbHi] = kbRange(avail);
   const whites = []; for (let m = kbLo; m <= kbHi; m++) if (!isBlack(m)) whites.push(m);
-  const avail = (box.clientWidth || 360) - 2 * Math.max(10, window.innerWidth * 0.03);
   const wk = Math.max(36, Math.min(76, avail / whites.length)), bw = wk * 0.6;
   kb.style.width = (wk * whites.length) + 'px';
   let html = '';
@@ -234,7 +228,7 @@ function staffSVG(items, emptyText){
 function setFb(text, cls){ const el = $('fb'); el.textContent = text; el.className = 'fb' + (cls ? ' ' + cls : ''); }
 function render(){
   $('songTitle').textContent = song ? song.title : '';
-  $('songMeta').textContent = song ? notes.length + ' notes' : '';
+  $('songMeta').textContent = !song ? '' : (mode === 'practice' && pos > 0 && !done) ? `${pos} of ${notes.length}` : notes.length + ' notes';
   ['practice', 'free', 'check'].forEach(m => $('tab-' + m).setAttribute('aria-selected', String(m === mode)));
   $('now').hidden = mode === 'check' || (mode === 'practice' && done);
   $('donePanel').hidden = !(mode === 'practice' && done);
@@ -269,7 +263,7 @@ function renderNow(){
     big.className = 'bignote' + (n ? '' : ' idle');
     $('bigLetter').textContent = n ? letterOf(n) : '?';
     $('bigSub').textContent = n ? noteName(n) : 'play a key';
-    $('where').textContent = n ? whereText(n) : 'Play any key and it lights up here, with its name and where it sits on the staff. A good way to find middle C.';
+    $('where').textContent = n ? '' : 'Play any key and it lights up here with its name and its spot on the staff.';
     staffSVG(freeHist.slice(-6).map((h, i, a) => ({n: h, cls: i === a.length - 1 ? 'cur' : 'dim'})), 'Waiting for a note…');
     return;
   }
@@ -279,7 +273,7 @@ function renderNow(){
   big.className = 'bignote';
   $('bigLetter').textContent = letterOf(n);
   $('bigSub').textContent = noteName(n) + (isBlack(n.midi) ? ' · black key' : ' · white key');
-  $('where').textContent = whereText(n);
+  $('where').textContent = '';
   const from = Math.max(0, pos - 1), items = [];
   for (let i = from; i < Math.min(notes.length, from + 6); i++) items.push({n: notes[i], cls: i === pos ? 'cur' : i < pos ? 'dim' : ''});
   staffSVG(items);
@@ -337,6 +331,37 @@ function finish(){
   setTimeout(() => { try { ensureAudio(); [0, 4, 7, 12].forEach((d, i) => tone(72 + d, ac.currentTime + i * 0.09, 0.3)); mutedUntil = performance.now() + 1200; } catch (e) {} }, 250);
 }
 
+/* ---------- keep the screen on while listening ---------- */
+let wakeLock = null;
+async function keepAwake(on){
+  try {
+    if (on && !wakeLock && navigator.wakeLock){ wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
+    else if (!on && wakeLock){ const w = wakeLock; wakeLock = null; await w.release(); }
+  } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && listening) keepAwake(true); });
+
+/* ---------- full screen ---------- */
+const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+const standalone = () => { try { return matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true; } catch (e) { return false; } };
+async function toggleFull(){
+  const d = document, el = d.documentElement;
+  if (fsEl()){ try { await (d.exitFullscreen || d.webkitExitFullscreen).call(d); } catch (e) {} return; }
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!req){ openSheet('fsHelp'); return; }
+  try { await req.call(el, {navigationUI: 'hide'}); } catch (e) { openSheet('fsHelp'); return; }
+  try { await screen.orientation.lock('landscape'); } catch (e) {}
+}
+function syncFs(){
+  const b = $('fsBtn'); if (!b) return;
+  const on = !!fsEl();
+  b.hidden = standalone() && !on;
+  b.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen');
+  b.querySelector('.fs-in').style.display = on ? 'none' : '';
+  b.querySelector('.fs-out').style.display = on ? '' : 'none';
+}
+['fullscreenchange', 'webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, () => { syncFs(); setTimeout(buildKeyboard, 200); }));
+
 /* ---------- microphone ---------- */
 let stream = null, analyser = null, abuf = null, tracker = null, raf = 0, floor = 0.002, calib = null, listening = false;
 const gateNow = () => Math.max(0.0025, floor * (12 - settings.sens));
@@ -358,7 +383,7 @@ async function startMic(){
   src.connect(analyser);
   abuf = new Float32Array(analyser.fftSize);
   tracker = makeTracker(m => { if (performance.now() >= mutedUntil) onNote(m); });
-  listening = true;
+  listening = true; keepAwake(true);
   if ($('fb').textContent === startTip) setFb('', '');
   $('micBtn').textContent = 'Stop listening'; $('micBtn').classList.add('live');
   calibrate();
@@ -366,7 +391,7 @@ async function startMic(){
 }
 function calibrate(){ calib = {until: performance.now() + 700, vals: []}; $('heard').textContent = 'Hush, measuring…'; }
 function stopMic(){
-  listening = false; cancelAnimationFrame(raf);
+  listening = false; cancelAnimationFrame(raf); keepAwake(false);
   if (stream) stream.getTracks().forEach(t => t.stop());
   stream = null; analyser = null;
   $('micBtn').textContent = 'Start listening'; $('micBtn').classList.remove('live');
@@ -433,7 +458,7 @@ function showCheck(events){
 
 /* ---------- library and editor ---------- */
 function openSheet(id){ $(id).hidden = false; document.body.style.overflow = 'hidden'; const c = $(id).querySelector('.x'); if (c) c.focus(); }
-function closeSheet(id){ $(id).hidden = true; if ($('lib').hidden && $('editor').hidden) document.body.style.overflow = ''; }
+function closeSheet(id){ $(id).hidden = true; if ($('lib').hidden && $('editor').hidden && $('fsHelp').hidden) document.body.style.overflow = ''; }
 function renderLib(){
   const groups = {};
   allSongs().forEach(s => (groups[s.group] = groups[s.group] || []).push(s));
@@ -505,7 +530,7 @@ $('songBtn').addEventListener('click', () => { renderLib(); openSheet('lib'); })
 $('libClose').addEventListener('click', () => closeSheet('lib'));
 $('edClose').addEventListener('click', () => closeSheet('editor'));
 ['lib', 'editor'].forEach(id => $(id).addEventListener('click', e => { if (e.target.id === id) closeSheet(id); }));
-document.addEventListener('keydown', e => { if (e.key === 'Escape'){ closeSheet('lib'); closeSheet('editor'); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape'){ closeSheet('lib'); closeSheet('editor'); closeSheet('fsHelp'); } });
 $('libList').addEventListener('click', e => {
   const ed = e.target.closest('[data-edit]');
   if (ed){ e.stopPropagation(); openEditor(custom.find(c => c.id === ed.dataset.edit)); return; }
@@ -549,6 +574,9 @@ $('strip').addEventListener('click', e => {
   if (mode === 'check' && checkMarks && checkMarks[i] && checkMarks[i].s === 'wrong') setTimeout(() => flash(checkMarks[i].p, 'miss', 900), 350);
 });
 $('micBtn').addEventListener('click', () => listening ? stopMic() : startMic());
+$('fsBtn').addEventListener('click', toggleFull);
+$('fsHelpClose').addEventListener('click', () => closeSheet('fsHelp'));
+$('fsHelp').addEventListener('click', e => { if (e.target.id === 'fsHelp') closeSheet('fsHelp'); });
 $('hearBtn').addEventListener('click', () => {
   if (mode === 'free'){ playSeq(freeHist.slice(-24), (i, n) => { if (n) flash(n.midi, 'on', 300); }); return; }
   const start = (mode === 'practice' && !done) ? pos : 0;
@@ -580,8 +608,10 @@ function bindSettings(){
 }
 let rt = 0;
 window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(buildKeyboard, 150); });
+window.addEventListener('orientationchange', () => { clearTimeout(rt); rt = setTimeout(buildKeyboard, 350); });
 
 bindSettings();
+syncFs();
 mode = store.get('mode', 'practice') === 'free' ? 'free' : 'practice';
 loadSong(store.get('last', 'mary'));
 }
