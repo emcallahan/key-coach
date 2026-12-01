@@ -159,7 +159,8 @@ async function analyzeRecording(samples, sr, onProgress){
   if (!frames.length) return [];
   const sorted = frames.map(f => f.rms).sort((a, b) => a - b);
   const floor = sorted[Math.floor(sorted.length * 0.1)], top = sorted[Math.floor(sorted.length * 0.98)];
-  const gate = Math.max(0.0015, floor * 4, top * 0.04);
+  // a recording with no quiet gaps has no true noise floor, so cap the gate relative to the loudest notes
+  const gate = Math.max(0.0015, Math.min(floor * 4, top * 0.15), top * 0.04);
   const events = [], tr = makeTracker((midi, t) => events.push({midi, t}));
   for (let i = 0; i < frames.length; i++){
     const f = frames[i];
