@@ -4,7 +4,7 @@ const store = {
   get(k, d){ try { const v = localStorage.getItem('kc.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
   set(k, v){ try { localStorage.setItem('kc.' + k, JSON.stringify(v)); } catch (e) {} }
 };
-const settings = Object.assign({anyOct: true, letters: true, blackNames: false, sens: 7, tempo: 90}, store.get('settings', {}));
+const settings = Object.assign({anyOct: true, letters: true, blackNames: false, sens: 7, tempo: 90, clef: 'auto'}, store.get('settings', {}));
 let custom = store.get('songs', []);
 let best = store.get('best', {});
 
@@ -37,6 +37,18 @@ const BUILTIN = [
   {id: 'bday', group: 'Stretch', title: 'Happy Birthday', blurb: 'Starts below middle C', src: 'G3:0.75 G3:0.25 A3 G3 C4 B3:2 G3:0.75 G3:0.25 A3 G3 D4 C4:2 G3:0.75 G3:0.25 G4 E4 C4 B3 A3:2 F4:0.75 F4:0.25 E4 C4 D4 C4:2'},
   {id: 'elise', group: 'Stretch', title: 'Für Elise (opening)', blurb: 'Beethoven, uses two black keys', src: 'E5:0.5 D#5:0.5 E5:0.5 D#5:0.5 E5:0.5 B4:0.5 D5:0.5 C5:0.5 A4:1.5 C4:0.5 E4:0.5 A4:0.5 B4:1.5 E4:0.5 G#4:0.5 B4:0.5 C5:1.5 E4:0.5 E5:0.5 D#5:0.5 E5:0.5 D#5:0.5 E5:0.5 B4:0.5 D5:0.5 C5:0.5 A4:1.5 C4:0.5 E4:0.5 A4:0.5 B4:1.5 E4:0.5 C5:0.5 B4:0.5 A4:3'}
 ];
+{
+  const srcOf = id => BUILTIN.find(s => s.id === id).src;
+  const octDown = src => notesToText(parseNotes(src).notes.map(n => Object.assign({}, n, {o: n.o - 1, midi: n.midi - 12})));
+  BUILTIN.splice(BUILTIN.findIndex(s => s.id === 'twinkle'), 0,
+    {id: 'nfb5', group: 'Bass clef', title: 'Note finder: bass C to G', blurb: 'Random notes on the five white keys from the C below middle C', pool: [48, 50, 52, 53, 55], len: 12},
+    {id: 'nfb8', group: 'Bass clef', title: 'Note finder: bass octave', blurb: 'Random white keys from low C up to middle C', pool: [48, 50, 52, 53, 55, 57, 59, 60], len: 16},
+    {id: 'nfgs', group: 'Bass clef', title: 'Note finder: both clefs', blurb: 'Random white keys from low C to high C on the grand staff', pool: [48, 50, 52, 53, 55, 57, 59, 60, 62, 64, 65, 67, 69, 71, 72], len: 20},
+    {id: 'lh-scale', group: 'Bass clef', title: 'Left hand: C major scale', blurb: 'One octave below middle C', src: octDown(srcOf('scale'))},
+    {id: 'lh-five', group: 'Bass clef', title: 'Left hand: five-finger warm-up', blurb: 'Pinky on low C', src: octDown(srcOf('five'))},
+    {id: 'lh-mary', group: 'Bass clef', title: 'Left hand: Mary Had a Little Lamb', blurb: 'An octave lower than usual', src: octDown(srcOf('mary'))},
+    {id: 'lh-ode', group: 'Bass clef', title: 'Left hand: Ode to Joy', blurb: 'Reaches down to the bottom line, G', src: octDown(srcOf('ode'))});
+}
 const allSongs = () => BUILTIN.concat(custom.map(c => Object.assign({group: 'My songs', custom: true}, c)));
 
 const pcOf = m => ((m % 12) + 12) % 12;
@@ -114,8 +126,7 @@ function loadSong(id){
   const list = allSongs();
   song = list.find(s => s.id === id) || list.find(s => s.id === 'mary');
   notes = songNotes(song);
-  const sorted = notes.map(n => n.midi).sort((a, b) => a - b);
-  clef = sorted.length && sorted[Math.floor(sorted.length / 2)] < 57 ? 'bass' : 'treble';
+  clef = pickClef(notes.map(n => n.midi));
   store.set('last', song.id);
   checkMarks = null; $('ckRes').innerHTML = ''; $('ckAudio').hidden = true;
   reset();
@@ -132,7 +143,7 @@ function reset(regen){
 const stageMode = () => window.innerWidth > window.innerHeight && window.innerHeight <= 560;
 function kbRange(avail){
   let lo, hi;
-  if (mode === 'free'){ lo = 48; hi = 84; }
+  if (mode === 'free'){ lo = 36; hi = 84; }
   else if (!notes.length){ lo = 60; hi = 72; }
   else {
     lo = Math.min(...notes.map(n => n.midi)); hi = Math.max(...notes.map(n => n.midi));
@@ -204,27 +215,54 @@ function flash(m, cls, ms){
 }
 
 /* ---------- staff ---------- */
+const STAVES = {treble: {ref: 30, glyph: 'treble'}, bass: {ref: 18, glyph: 'bass'}};
+function pickClef(midis){
+  if (settings.clef && settings.clef !== 'auto') return settings.clef;
+  if (!midis.length) return 'treble';
+  const lo = Math.min(...midis), hi = Math.max(...midis);
+  if (lo >= 55) return 'treble';            // down to G below middle C reads fine on treble ledger lines
+  if (hi <= 64) return 'bass';              // up to E above middle C reads fine on bass ledger lines
+  return 'grand';
+}
+const currentClef = () => mode === 'free' ? (settings.clef && settings.clef !== 'auto' ? settings.clef : 'grand') : clef;
+function bassClefPath(x0, yF){                // F clef drawn as a path so it lines up the same on every phone
+  return `<circle class="cf" cx="${x0 + 3.4}" cy="${yF}" r="3.4"/>` +
+    `<path class="cfl" d="M${x0 + 3} ${yF - 1} C${x0 + 3} ${yF - 13} ${x0 + 21} ${yF - 14} ${x0 + 21} ${yF - 1} C${x0 + 21} ${yF + 11} ${x0 + 12} ${yF + 19} ${x0 + 2} ${yF + 24}"/>` +
+    `<circle class="cf" cx="${x0 + 27}" cy="${yF - 5}" r="1.9"/><circle class="cf" cx="${x0 + 27}" cy="${yF + 5}" r="1.9"/>`;
+}
 function staffSVG(items, emptyText){
-  const ref = clef === 'bass' ? 18 : 30, base = 92, yOf = dn => base - (dn - ref) * 5;
-  let top = base - 58, bottom = base + 8;
+  const kind = currentClef(), grand = kind === 'grand';
+  // bottom line y for each staff in use; on the grand staff middle C sits on a ledger line between them
+  const T = 92, staves = grand ? [{...STAVES.treble, base: T}, {...STAVES.bass, base: T + 90}] : [{...STAVES[kind], base: T}];
+  const staffFor = n => grand ? (n.midi >= 60 ? staves[0] : staves[1]) : staves[0];
+  const yOn = (st, dn) => st.base - (dn - st.ref) * 5;
+  const x0 = grand ? 12 : 0;
+  let top = T - 58, bottom = staves[staves.length - 1].base + 8;
   const geo = items.map((it, i) => {
-    const dn = it.n.o * 7 + it.n.l, y = yOf(dn), up = dn < ref + 4, stem = it.n.b < 4;
+    const st = staffFor(it.n), dn = it.n.o * 7 + it.n.l, y = yOn(st, dn), up = dn < st.ref + 4, stem = it.n.b < 4;
     top = Math.min(top, y - (stem && up ? 36 : 10));
     bottom = Math.max(bottom, y + (stem && !up ? 34 : 8));
-    return {x: 74 + i * 48, dn, y, up, stem};
+    return {x: x0 + 74 + i * 48, dn, y, up, stem, st};
   });
-  const labelY = Math.max(base + 26, bottom + 16);
+  const labelY = Math.max(bottom + 18, staves[staves.length - 1].base + 26);
   let s = '';
-  for (let i = 0; i < 5; i++) s += `<line class="sl" x1="0" x2="360" y1="${base - i * 10}" y2="${base - i * 10}"/>`;
-  s += clef === 'bass' ? `<text class="clef bass" x="5" y="${base - 12}">𝄢</text>` : `<text class="clef" x="2" y="${base + 6}">𝄞</text>`;
-  if (!items.length && emptyText) s += `<text class="empty" x="70" y="${base - 15}">${esc(emptyText)}</text>`;
+  for (const st of staves){
+    for (let i = 0; i < 5; i++) s += `<line class="sl" x1="${x0}" x2="360" y1="${st.base - i * 10}" y2="${st.base - i * 10}"/>`;
+    s += st.glyph === 'bass' ? bassClefPath(x0 + 5, st.base - 30) : `<text class="clef" x="${x0 + 2}" y="${st.base + 6}">𝄞</text>`;
+  }
+  if (grand){
+    const y1 = T - 40, y2 = T + 90, ym = (y1 + y2) / 2;
+    s += `<line class="sl" x1="${x0}" x2="${x0}" y1="${y1}" y2="${y2}"/>`;
+    s += `<path class="brace" d="M9 ${y1} C2 ${y1 + 14} 8 ${ym - 16} 1.5 ${ym} C8 ${ym + 16} 2 ${y2 - 14} 9 ${y2}"/>`;
+  }
+  if (!items.length && emptyText) s += `<text class="empty" x="${x0 + 70}" y="${T - 15}">${esc(emptyText)}</text>`;
   items.forEach((it, i) => {
-    const n = it.n, {x, dn, y, up, stem} = geo[i], c = it.cls || '';
-    const ledger = Lx => `<line class="ledger" x1="${x - 11}" x2="${x + 11}" y1="${yOf(Lx)}" y2="${yOf(Lx)}"/>`;
+    const n = it.n, {x, dn, y, up, stem, st} = geo[i], c = it.cls || '';
+    const ledger = Lx => `<line class="ledger" x1="${x - 11}" x2="${x + 11}" y1="${yOn(st, Lx)}" y2="${yOn(st, Lx)}"/>`;
     s += `<g class="${c}">`;
     if (c.includes('cur')) s += `<circle class="halo" cx="${x}" cy="${y}" r="15"/>`;
-    for (let L = ref - 2; L >= dn; L -= 2) s += ledger(L);
-    for (let L = ref + 10; L <= dn; L += 2) s += ledger(L);
+    for (let L = st.ref - 2; L >= dn; L -= 2) s += ledger(L);
+    for (let L = st.ref + 10; L <= dn; L += 2) s += ledger(L);
     if (n.a) s += `<text class="acc ${c}" x="${x - 21}" y="${y + 6}">${n.a > 0 ? '♯' : '♭'}</text>`;
     s += `<g class="nh ${c}"><ellipse class="${n.b >= 2 ? 'hollow' : ''}" cx="${x}" cy="${y}" rx="6.4" ry="4.6" transform="rotate(-20 ${x} ${y})"/>`;
     if (stem) s += up ? `<line class="stem" x1="${x + 5.8}" x2="${x + 5.8}" y1="${y - 1.5}" y2="${y - 31}"/>` : `<line class="stem" x1="${x - 5.8}" x2="${x - 5.8}" y1="${y + 1.5}" y2="${y + 31}"/>`;
@@ -232,6 +270,8 @@ function staffSVG(items, emptyText){
   });
   const svg = $('staff');
   svg.setAttribute('viewBox', `0 ${top} 360 ${labelY + 5 - top}`);
+  svg.setAttribute('aria-label', grand ? 'Grand staff, treble and bass clef' : (kind === 'bass' ? 'Bass clef staff' : 'Treble clef staff'));
+  svg.classList.toggle('grand', grand);
   svg.innerHTML = s;
 }
 
@@ -619,6 +659,8 @@ function bindSettings(){
   $('sAny').addEventListener('change', e => { settings.anyOct = e.target.checked; save(); });
   $('sLetters').addEventListener('change', e => { settings.letters = e.target.checked; save(); renderKeys(); });
   $('sBlack').addEventListener('change', e => { settings.blackNames = e.target.checked; save(); renderKeys(); });
+  $('sClef').value = settings.clef;
+  $('sClef').addEventListener('change', e => { settings.clef = e.target.value; save(); clef = pickClef(notes.map(n => n.midi)); renderNow(); });
   $('sSens').addEventListener('input', e => { settings.sens = +e.target.value; save(); outs(); });
   $('sTempo').addEventListener('input', e => { settings.tempo = +e.target.value; save(); outs(); });
 }

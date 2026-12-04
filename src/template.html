@@ -77,7 +77,10 @@ button{cursor:pointer}
 #staff .sl{stroke:var(--ink);stroke-width:1;opacity:.55}
 #staff .ledger{stroke:var(--ink);stroke-width:1.3;opacity:.7}
 #staff .clef{font:58px/1 "Noto Music","Apple Symbols","Segoe UI Symbol",serif;fill:var(--ink)}
-#staff .clef.bass{font-size:34px}
+#staff .cf{fill:var(--ink)}#staff .cfl{fill:none;stroke:var(--ink);stroke-width:2.6;stroke-linecap:round}
+#staff .brace{fill:none;stroke:var(--ink);stroke-width:2.4;stroke-linecap:round}
+#staff.grand{max-height:240px}
+.sel{grid-column:1/-1;width:100%;min-height:44px;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
 #staff .nh ellipse{fill:var(--ink)} #staff .nh ellipse.hollow{fill:var(--card);stroke:var(--ink);stroke-width:2}
 #staff .nh .stem{stroke:var(--ink);stroke-width:1.4}
 #staff .acc{font:600 17px var(--sans);fill:var(--ink)}
@@ -196,11 +199,12 @@ details.settings{padding-bottom:max(40px,env(safe-area-inset-bottom))}
   .fsbtn{order:3;margin-left:auto;width:40px;height:40px}
   .strip,details.settings,.kcap{display:none}
   .now,#donePanel,#checkPanel{grid-area:main;margin:0;max-height:48vh;max-height:48dvh;overflow:auto;align-self:start}
-  .now{grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);padding:6px 10px;gap:0 12px;border-radius:14px}
+  .now{grid-template-columns:auto minmax(0,.7fr) minmax(0,1.6fr);padding:6px 10px;gap:0 12px;border-radius:14px}
+  .now:has(.where:empty):has(.fb:empty){grid-template-columns:auto 0 minmax(0,1fr)}
   .tabs .wide{display:none}.tabs .narrow{display:inline}
   .bignote{width:70px;border-radius:12px}.bignote span{font-size:42px}.bignote small{font-size:10px;margin-top:3px}
   .where{font-size:13px;line-height:1.3}.fb{font-size:15px;line-height:1.3;margin-top:3px;min-height:0}
-  .staffwrap{grid-column:auto}#staff{max-height:84px}
+  .staffwrap{grid-column:auto}#staff{max-height:84px}#staff.grand{max-height:140px}
   #donePanel,#checkPanel{padding:10px 12px}.panel h2{font-size:20px}.score{font-size:32px}
   .controls{grid-area:ctrl;display:grid;grid-template-columns:1fr 1fr;align-content:start;gap:6px;padding:0;width:184px}
   .controls .btn{min-height:40px;padding:6px 8px;font-size:15px}
@@ -247,7 +251,7 @@ details.settings{padding-bottom:max(40px,env(safe-area-inset-bottom))}
       <p class="where" id="where"></p>
       <p class="fb" id="fb" aria-live="polite"></p>
     </div>
-    <div class="staffwrap"><svg id="staff" viewBox="0 0 360 146" role="img" aria-label="Staff showing the notes"></svg></div>
+    <div class="staffwrap"><svg id="staff" viewBox="0 0 360 146" preserveAspectRatio="xMinYMid meet" role="img" aria-label="Staff showing the notes"></svg></div>
   </section>
 
   <section class="panel" id="donePanel" hidden>
@@ -289,6 +293,7 @@ details.settings{padding-bottom:max(40px,env(safe-area-inset-bottom))}
       <label class="sw"><input type="checkbox" id="sAny"><span>Any octave counts<small>The right letter anywhere on your keyboard is marked correct.</small></span></label>
       <label class="sw"><input type="checkbox" id="sLetters"><span>Letter names on white keys</span></label>
       <label class="sw"><input type="checkbox" id="sBlack"><span>Names on black keys</span></label>
+      <label class="rng" for="sClef"><span>Staff</span><select id="sClef" class="sel"><option value="auto">Automatic, based on the song</option><option value="treble">Treble clef</option><option value="bass">Bass clef</option><option value="grand">Both clefs (grand staff)</option></select></label>
       <label class="rng" for="sSens"><span>Mic sensitivity</span><output id="sensOut"></output><input type="range" id="sSens" min="1" max="10" step="1"></label>
       <label class="rng" for="sTempo"><span>“Hear it” speed</span><output id="tempoOut"></output><input type="range" id="sTempo" min="50" max="150" step="5"></label>
       <div><button class="btn" id="recalBtn">Re-measure room noise</button></div>
@@ -301,6 +306,8 @@ details.settings{padding-bottom:max(40px,env(safe-area-inset-bottom))}
       <p>Lower the mic sensitivity if it reacts to talking or noise, raise it if it misses quiet notes. Turn the keyboard volume up a little and switch off reverb, chorus or any accompaniment.</p>
       <h3>Live listening needs the microphone</h3>
       <p>Your browser has to allow it. If Start listening says the mic is blocked, open Key Coach from its own web address in Safari or Chrome, or use Check a recording instead.</p>
+      <h3>Reading bass clef</h3>
+      <p>The bass clef holds the notes below middle C, usually played with your left hand. Its lines from the bottom are G, B, D, F, A (Good Boys Do Fine Always) and its spaces are A, C, E, G (All Cows Eat Grass). The clef's two dots sit either side of the F line. On the grand staff, middle C is the short line between the two staffs, belonging to both.</p>
       <h3>Adding your own songs</h3>
       <p>Open the song list and choose Add your own song. Type notes like <code>E4 D4 C4 D4 E4 E4 E4:2</code>, where C4 is middle C, <code>F#4</code> or <code>Bb3</code> are black keys, and <code>:2</code> or <code>:0.5</code> make a note longer or shorter. You can also import a MIDI file and the app pulls out the melody.</p>
       <p>Your songs, scores and settings are saved on this device only. For a Home Screen icon, use Share then Add to Home Screen on iPhone, or the ⋮ menu then Add to Home screen on Android. On iPhone the Home Screen app keeps its own storage, separate from Safari, so add your songs from there.</p>

@@ -59,7 +59,8 @@ function live(y, fps){
   }
   return ev;
 }
-const P = s => C.parseNotes(s).notes;
+const LOW = +(process.env.LOW || 0);   // LOW=1 plays every song an octave down (bass clef range)
+const P = s => C.parseNotes(s).notes.map(n => LOW ? Object.assign({}, n, {midi: n.midi - 12 * LOW}) : n);
 function scenario(name, notesTxt, bpm, style, opt){
   const notes = P(notesTxt), spb = 60 / bpm; let t = 1.5; const evs = [];
   notes.forEach((n, i) => {

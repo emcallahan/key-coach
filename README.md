@@ -10,6 +10,8 @@ A beginner keyboard practice app that runs in the browser. Pick a song, and it l
 
 Turn your phone sideways for a big-keyboard layout that fills the screen with two-plus octaves. The full-screen button hides the browser bars on Android; on iPhone, add the page to your Home Screen to get the same effect. The screen stays awake while it's listening.
 
+The staff switches between treble clef, bass clef and the grand staff (both together) depending on the song's range, or you can pick one in Settings. A Bass clef group has note-finding drills and left-hand versions of the easy songs.
+
 Built-in songs are public-domain tunes. Add your own by typing notes (`E4 D4 C4:2`, where C4 is middle C) or importing a MIDI file.
 
 ## How it hears notes

@@ -41,7 +41,7 @@ function decimate(x, k, from){
 }
 
 /* YIN pitch estimate on x (sample rate sr). Returns {midi, freq, clarity} or null. */
-const MIN_F = 70, MAX_F = 1400;
+const MIN_F = 62, MAX_F = 1400;
 function yin(x, sr){
   const tauMin = Math.max(2, Math.floor(sr / MAX_F)), tauMax = Math.floor(sr / MIN_F);
   const W = x.length - tauMax - 1;
@@ -102,7 +102,7 @@ const spectrum512 = makeSpectrum(512);
 function spectralPitch(lin, srd){
   const half = lin.length, binHz = srd / (half * 2);
   let best = 0, bestM = null, total = 0;
-  for (let m = 43; m <= 100; m++){
+  for (let m = 36; m <= 100; m++){
     const f0 = 440 * Math.pow(2, (m - 69) / 12);
     let sc = 0, w = 1;
     for (let h = 1; h <= 12; h++, w *= 0.88){
