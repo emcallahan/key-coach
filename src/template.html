@@ -275,7 +275,7 @@ body[data-mode=progress] .housing,body[data-mode=progress] .controls,body[data-m
 .btn.toggle[aria-pressed=true]{background:var(--blueSoft);border-color:var(--blue)}
 .btn.toggle[aria-pressed=true]::before{content:"✓";display:grid;place-items:center;background:var(--blue);border-color:var(--blue);color:#fff;font-size:11px;line-height:1}
 .loopon{display:inline-flex;align-items:center;gap:6px;padding:2px 2px 2px 12px;border-radius:12px;background:var(--blueSoft);font-size:14px;font-weight:600}
-.chip.out{opacity:.35}.chip.sel{outline:3px solid var(--blue);outline-offset:1px}
+.chip.out{opacity:.35}.chip.play{outline:3px solid var(--blue);outline-offset:1px}.chip.sel{outline:3px solid var(--blue);outline-offset:1px}
 .k.next.w{background:linear-gradient(#ffffff,#dbe6ff)}.k.next.b{background:linear-gradient(#4a4f66,#2a3150)}
 .beatbar{grid-column:1/-1;height:6px;border-radius:3px;background:var(--soft);overflow:hidden}
 .beatbar i{display:block;height:100%;width:0;background:var(--blue)}
@@ -336,6 +336,7 @@ body[data-mode=progress] .housing,body[data-mode=progress] .controls,body[data-m
       <button role="radio" id="styleAlong" aria-checked="false">Play along</button>
     </div>
     <label class="speed" id="speedBox" for="paTempo" hidden><span>Speed</span><input type="range" id="paTempo" min="30" max="160" step="5"><output id="paTempoOut"></output></label>
+    <button class="btn ghost small toggle" id="demoBtn" aria-pressed="false">Listen first</button>
     <button class="btn ghost small toggle" id="repeatBtn" aria-pressed="false">Repeat song</button>
     <button class="btn ghost small" id="loopBtn">Loop a part</button>
     <span class="loopon" id="loopStatus" hidden><span id="loopText"></span><button class="x small" id="loopClear" aria-label="Stop looping">×</button></span>
@@ -416,7 +417,7 @@ body[data-mode=progress] .housing,body[data-mode=progress] .controls,body[data-m
       <h3>Reading bass clef</h3>
       <p>The bass clef holds the notes below middle C, usually played with your left hand. Its lines from the bottom are G, B, D, F, A (Good Boys Do Fine Always) and its spaces are A, C, E, G (All Cows Eat Grass). The clef's two dots sit either side of the F line. On the grand staff, middle C is the short line between the two staffs, belonging to both.</p>
       <h3>Play along and loops</h3>
-      <p>Wait for me is the default: the app waits on each note until you play it. Play along moves through the song at the speed you set, after a four-beat count-in, and scores each note as on time, early, late or missed. Repeat song starts every song over each time you finish it, and stays on until you turn it off; each run still counts toward your best score and history. Loop a part repeats just the notes you pick, in either style, so you can drill a tricky bit: choose the next 4 or 8 notes from where you are, the whole song, or tap the first and last note yourself. In Wait for me it starts the part over each time you finish it and counts your clean passes.</p>
+      <p>Wait for me is the default: the app waits on each note until you play it. Play along moves through the song at the speed you set, after a four-beat count-in, and scores each note as on time, early, late or missed. Listen first plays the song once, or the part you're looping, each time you start it, so you know how it should sound before you play; in Play along it plays at your play-along speed, then counts you in. Hear it plays it on demand. Repeat song starts every song over each time you finish it, and stays on until you turn it off; each run still counts toward your best score and history. Loop a part repeats just the notes you pick, in either style, so you can drill a tricky bit: choose the next 4 or 8 notes from where you are, the whole song, or tap the first and last note yourself. In Wait for me it starts the part over each time you finish it and counts your clean passes.</p>
       <h3>Adding your own songs</h3>
       <p>Open the song list and choose Add your own song. Type notes like <code>E4 D4 C4 D4 E4 E4 E4:2</code>, where C4 is middle C, <code>F#4</code> or <code>Bb3</code> are black keys, and <code>:2</code> or <code>:0.5</code> make a note longer or shorter. You can also import a MIDI file and the app pulls out the melody.</p>
       <p>Your songs, scores and settings are saved on this device only. For a Home Screen icon, use Share then Add to Home Screen on iPhone, or the ⋮ menu then Add to Home screen on Android. On iPhone the Home Screen app keeps its own storage, separate from Safari, so add your songs from there.</p>

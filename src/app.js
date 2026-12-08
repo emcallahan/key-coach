@@ -4,7 +4,7 @@ const store = {
   get(k, d){ try { const v = localStorage.getItem('kc.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
   set(k, v){ try { localStorage.setItem('kc.' + k, JSON.stringify(v)); } catch (e) {} }
 };
-const settings = Object.assign({anyOct: true, letters: true, blackNames: false, sens: 7, tempo: 90, clef: 'auto', style: 'wait', paTempo: 60, repeat: false}, store.get('settings', {}));
+const settings = Object.assign({anyOct: true, letters: true, blackNames: false, sens: 7, tempo: 90, clef: 'auto', style: 'wait', paTempo: 60, repeat: false, demo: false}, store.get('settings', {}));
 let history = store.get('history', []), days = store.get('days', {});
 const BUILD = '__BUILD__';
 let custom = store.get('songs', []);
@@ -97,15 +97,16 @@ function stopPlay(){
   playTimers.forEach(clearTimeout); playTimers = [];
   if (ac) voices.forEach(v => { try { v.stop(); } catch (e) {} });
   voices = []; playing = false; $('hearBtn').textContent = 'Hear it';
+  document.querySelectorAll('#strip .chip.play').forEach(c => c.classList.remove('play'));
   mutedUntil = performance.now() + 300;
   renderKeys();
 }
-function playSeq(seq, onStep){
+function playSeq(seq, onStep, tempo){
   if (playing){ stopPlay(); return; }
   if (!seq.length) return;
   try { ensureAudio(); } catch (e) { return; }
   playing = true; $('hearBtn').textContent = 'Stop';
-  const spb = 60 / settings.tempo, start = ac.currentTime + 0.12;
+  const spb = 60 / (tempo || settings.tempo), start = ac.currentTime + 0.12;
   let t = 0, end = 0;
   seq.forEach((n, i) => {
     end = tone(n.midi, start + t, n.b * spb);
@@ -428,6 +429,7 @@ function setLoop(a, b){
   const whole = a === 0 && b === notes.length - 1;
   setFb(style === 'along' ? 'Tap Start to play the looped part.' : whole ? 'Looping the whole song. Start on the blue key.' : `Looping notes ${a + 1} to ${b + 1}. Start on the blue key.`, '');
   render();
+  if (style === 'wait') listenFirst();
 }
 function clearLoop(){ stopAlong(true); loop = settings.repeat ? wholeLoop() : null; loopSel = null; reset(); render(); }
 function loopPassDone(){
@@ -459,12 +461,38 @@ function renderOptions(){
   $('speedBox').hidden = style !== 'along';
   $('paTempo').value = settings.paTempo; $('paTempoOut').textContent = settings.paTempo + ' bpm';
   $('repeatBtn').setAttribute('aria-pressed', String(!!settings.repeat));
+  $('demoBtn').setAttribute('aria-pressed', String(!!settings.demo));
   const part = loop && !loop.auto;
   $('loopBtn').hidden = part;
   $('loopBtn').textContent = 'Loop a part';
   $('loopStatus').hidden = !part;
   if (part) $('loopText').textContent = (isWhole() ? 'Whole song' : `Notes ${loop.a + 1}–${loop.b + 1}`) + (loop.passes ? ` · ${loop.passes} ${isWhole() ? 'run' : 'pass'}${loop.passes === 1 ? '' : (isWhole() ? 's' : 'es')}` : '');
   $('repeatBtn').textContent = settings.repeat && loop && loop.auto && loop.passes ? `Repeat song · ${loop.passes}` : 'Repeat song';
+}
+
+/* ---------- listen first: play the song (or looped part) once, then it's your turn ---------- */
+function markPlaying(i){
+  const st = $('strip');
+  st.querySelectorAll('.chip.play').forEach(c => c.classList.remove('play'));
+  const c = i >= 0 && st.children[i];
+  if (c && c.classList){ c.classList.add('play'); st.scrollLeft = Math.max(0, c.offsetLeft - st.clientWidth / 2 + c.offsetWidth / 2); }
+}
+function listenFirst(then){
+  if (!settings.demo || mode !== 'practice' || !notes.length){ if (then) then(); return; }
+  if (playing) stopPlay();
+  stopAlong(true);
+  const [a, b] = rangeOf(), tempo = style === 'along' ? settings.paTempo : settings.tempo;
+  setFb(loop && !loop.auto ? 'Listen to the part first…' : 'Listen first…', '');
+  playSeq(notes.slice(a, b + 1), (i, n) => {
+    if (n){ flash(n.midi, 'on', Math.max(200, n.b * 60000 / tempo * 0.8)); markPlaying(a + i); return; }
+    markPlaying(-1);
+    if (then) then();
+    else { setFb('Your turn. Play the blue key.', ''); renderStrip(); }
+  }, tempo);
+}
+async function beginAlong(){
+  if (!listening) await startMic();
+  listenFirst(() => startAlong());
 }
 
 /* ---------- play along ---------- */
@@ -1009,6 +1037,7 @@ $('libList').addEventListener('click', e => {
   const row = e.target.closest('.songrow'); if (!row) return;
   closeSheet('lib'); if (mode === 'free') mode = 'practice';
   loadSong(row.dataset.id);
+  listenFirst();
 });
 $('libList').addEventListener('keydown', e => { const ed = e.target.closest('[data-edit]'); if (ed && (e.key === 'Enter' || e.key === ' ')){ e.preventDefault(); e.stopPropagation(); openEditor(custom.find(c => c.id === ed.dataset.edit)); } });
 $('addSongBtn').addEventListener('click', () => openEditor(null));
@@ -1051,29 +1080,32 @@ $('fsHelpClose').addEventListener('click', () => closeSheet('fsHelp'));
 $('fsHelp').addEventListener('click', e => { if (e.target.id === 'fsHelp') closeSheet('fsHelp'); });
 $('restore').addEventListener('click', e => { if (e.target.id === 'restore') closeSheet('restore'); });
 $('hearBtn').addEventListener('click', () => {
+  if (playing){ stopPlay(); if (mode === 'practice' && /^Listen/.test($('fb').textContent)) setFb(style === 'along' ? 'Stopped. Tap Start when you’re ready.' : 'Your turn. Play the blue key.', ''); return; }
   if (mode === 'free'){ playSeq(freeHist.slice(-24), (i, n) => { if (n) flash(n.midi, 'on', 300); }); return; }
   if (mode === 'practice' && pa && pa.running) stopAlong();
   const [a, b] = rangeOf();
   const start = (mode === 'practice' && !done && style === 'wait') ? Math.max(a, pos) : a;
   const tempo = mode === 'practice' && style === 'along' ? settings.paTempo : settings.tempo;
-  const saved = settings.tempo; settings.tempo = tempo;
-  playSeq(notes.slice(start, b + 1), (i, n) => { if (n) flash(n.midi, 'on', Math.max(200, n.b * 60000 / tempo * 0.8)); });
-  settings.tempo = saved;
+  playSeq(notes.slice(start, b + 1), (i, n) => { if (n){ flash(n.midi, 'on', Math.max(200, n.b * 60000 / tempo * 0.8)); markPlaying(start + i); } else markPlaying(-1); }, tempo);
 });
 $('restartBtn').addEventListener('click', async () => {
   if (playing) stopPlay();
   if (mode === 'free'){ freeHist = []; lastHeard = null; render(); return; }
   if (mode === 'practice' && style === 'along'){
     if (pa && pa.running){ stopAlong(); return; }
-    if (!listening) await startMic();
-    reset(true); startAlong(); return;
+    reset(true); beginAlong(); return;
   }
-  reset(true); render();
+  reset(true); render(); listenFirst();
 });
-$('againBtn').addEventListener('click', () => { reset(true); if (style === 'along') startAlong(); else render(); });
+$('againBtn').addEventListener('click', () => { reset(true); if (style === 'along') beginAlong(); else { render(); listenFirst(); } });
 $('tempoAdjBtn').addEventListener('click', () => {
   settings.paTempo = +$('tempoAdjBtn').dataset.to; store.set('settings', settings);
-  reset(true); startAlong();
+  reset(true); beginAlong();
+});
+$('demoBtn').addEventListener('click', () => {
+  settings.demo = !settings.demo; store.set('settings', settings); renderOptions();
+  if (settings.demo && style === 'wait' && mode === 'practice') listenFirst();
+  else if (!settings.demo && playing) stopPlay();
 });
 function setStyle(s){
   if (s === style) return;
@@ -1133,6 +1165,7 @@ $('fbLink').addEventListener('click', () => {
 $('nextBtn').addEventListener('click', () => {
   const list = allSongs(), i = list.findIndex(s => s.id === song.id);
   loadSong(list[(i + 1) % list.length].id);
+  listenFirst();
 });
 $('setupBtn').addEventListener('click', () => openSetup());
 $('introBtn').addEventListener('click', () => openIntro());
