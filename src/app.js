@@ -4,7 +4,9 @@ const store = {
   get(k, d){ try { const v = localStorage.getItem('kc.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
   set(k, v){ try { localStorage.setItem('kc.' + k, JSON.stringify(v)); } catch (e) {} }
 };
-const settings = Object.assign({anyOct: true, letters: true, blackNames: false, sens: 7, tempo: 90, clef: 'auto'}, store.get('settings', {}));
+const settings = Object.assign({anyOct: true, letters: true, blackNames: false, sens: 7, tempo: 90, clef: 'auto', style: 'wait', paTempo: 60}, store.get('settings', {}));
+let history = store.get('history', []), days = store.get('days', {});
+const BUILD = '__BUILD__';
 let custom = store.get('songs', []);
 let best = store.get('best', {});
 
@@ -61,6 +63,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;',
 const startTip = 'Tap Start listening, then play the blue key.';
 let mode = 'practice', song = null, notes = [], pos = 0, tries = [], marks = [], slips = 0, t0 = 0, done = false;
 let clef = 'treble', freeHist = [], lastHeard = null, checkMarks = null;
+let style = settings.style === 'along' ? 'along' : 'wait', pa = null, paRaf = 0, loop = null, loopSel = null;
 let kbLo = 60, kbHi = 72, keyEls = {};
 
 /* ---------- audio out ---------- */
@@ -130,14 +133,16 @@ function loadSong(id){
   clef = pickClef(notes.map(n => n.midi));
   store.set('last', song.id);
   checkMarks = null; $('ckRes').innerHTML = ''; $('ckAudio').hidden = true;
+  if (typeof stopAlong === 'function') stopAlong(true);
+  loop = null; loopSel = null;
   reset();
   buildKeyboard();
   render();
 }
 function reset(regen){
   if (regen && song && song.pool) notes = songNotes(song);
-  pos = 0; tries = notes.map(() => 0); marks = notes.map(() => null); slips = 0; t0 = 0; done = false;
-  setFb(listening ? '' : startTip, '');
+  pos = loop ? loop.a : 0; tries = notes.map(() => 0); marks = notes.map(() => null); slips = 0; t0 = 0; done = false;
+  setFb(style === 'along' ? 'Tap Start for a four-beat count-in, then play along.' : (listening ? '' : startTip), '');
 }
 
 /* ---------- keyboard ---------- */
@@ -201,9 +206,11 @@ function centerKey(m, smooth){
 }
 function renderKeys(){
   const target = (mode === 'practice' && !done && notes[pos]) ? notes[pos].midi : null;
+  const nextM = (mode === 'practice' && style === 'along' && pa && pa.running && notes[pos + 1] && (!loop || pos + 1 <= loop.b)) ? notes[pos + 1].midi : null;
   for (const k in keyEls){
     const el = keyEls[k], m = +k;
     el.classList.toggle('target', m === target);
+    el.classList.toggle('next', m === nextM && m !== target);
     const lbl = el.querySelector('.lbl');
     if (lbl) lbl.style.visibility = isBlack(m) ? ((settings.blackNames || m === target) ? 'visible' : 'hidden') : ((settings.letters || m === target) ? 'visible' : 'hidden');
   }
@@ -281,19 +288,31 @@ function setFb(text, cls){ const el = $('fb'); el.textContent = text; el.classNa
 function render(){
   $('songTitle').textContent = song ? song.title : '';
   $('songMeta').textContent = !song ? '' : (mode === 'practice' && pos > 0 && !done) ? `${pos} of ${notes.length}` : notes.length + ' notes';
-  ['practice', 'free', 'check'].forEach(m => $('tab-' + m).setAttribute('aria-selected', String(m === mode)));
-  $('now').hidden = mode === 'check' || (mode === 'practice' && done);
+  ['practice', 'free', 'check', 'progress'].forEach(m => $('tab-' + m).setAttribute('aria-selected', String(m === mode)));
+  document.body.dataset.mode = mode;
+  $('prow').hidden = mode !== 'practice';
+  $('progressPanel').hidden = mode !== 'progress';
+  if (mode === 'progress') renderProgress();
+  $('now').hidden = mode === 'check' || mode === 'progress' || (mode === 'practice' && done);
+  $('beatBar').hidden = !(mode === 'practice' && style === 'along');
+  renderOptions();
   $('donePanel').hidden = !(mode === 'practice' && done);
   $('checkPanel').hidden = mode !== 'check';
   $('micBtn').hidden = mode === 'check';
   $('meter').style.display = mode === 'check' ? 'none' : '';
-  $('restartBtn').textContent = mode === 'free' ? 'Clear' : 'Restart';
+  $('restartBtn').textContent = mode === 'free' ? 'Clear' : (mode === 'practice' && style === 'along') ? (pa && pa.running ? 'Stop' : 'Start') : 'Restart';
+  $('restartBtn').classList.toggle('primary', mode === 'practice' && style === 'along' && !(pa && pa.running));
+  $('restartBtn').classList.toggle('ghost', !(mode === 'practice' && style === 'along'));
   $('restartBtn').hidden = mode === 'check';
   $('ckSong').textContent = song ? song.title : '';
   renderStrip(); renderNow(); renderKeys();
 }
 const CHIP_SAYS = {ok: ', right first try', slip: ', right after a wrong note', bad: ', wrong note', miss: ', not heard', cur: ', play this next'};
-function chipHTML(n, cls, i){ return `<button class="chip ${cls}" data-i="${i}" aria-label="${esc(noteName(n))}${CHIP_SAYS[cls] || ''}">${esc(letterOf(n))}<sub>${n.o}</sub></button>`; }
+const CHIP_SAYS_ALONG = {ok: ', on time', slip: ', right note but off the beat', miss: ', missed', cur: ', playing now'};
+function chipHTML(n, cls, i, extra){
+  const says = (mode === 'practice' && style === 'along' ? CHIP_SAYS_ALONG : CHIP_SAYS)[cls] || '';
+  return `<button class="chip ${cls}${extra || ''}" data-i="${i}" aria-label="${esc(noteName(n))}${says}">${esc(letterOf(n))}<sub>${n.o}</sub></button>`;
+}
 function renderStrip(){
   const st = $('strip');
   if (mode === 'free'){
@@ -305,7 +324,8 @@ function renderStrip(){
     st.innerHTML = notes.map((n, i) => chipHTML(n, checkMarks ? ({ok: 'ok', wrong: 'bad', missed: 'miss'}[checkMarks[i].s]) : '', i)).join('');
     return;
   }
-  st.innerHTML = notes.map((n, i) => chipHTML(n, i === pos && !done ? 'cur' : (marks[i] || ''), i)).join('');
+  st.innerHTML = notes.map((n, i) => chipHTML(n, i === pos && !done && (style === 'wait' || (pa && pa.running)) ? 'cur' : (marks[i] || ''), i,
+    (loop && (i < loop.a || i > loop.b) ? ' out' : '') + (loopSel && loopSel.a === i ? ' sel' : ''))).join('');
   const cur = st.children[pos];
   if (cur) st.scrollLeft = Math.max(0, cur.offsetLeft - st.clientWidth / 2 + cur.offsetWidth / 2);
 }
@@ -327,8 +347,9 @@ function renderNow(){
   $('bigLetter').textContent = letterOf(n);
   $('bigSub').textContent = noteName(n) + (isBlack(n.midi) ? ' · black key' : ' · white key');
   $('where').textContent = '';
-  const from = Math.max(0, pos - 1), items = [];
-  for (let i = from; i < Math.min(notes.length, from + 6); i++) items.push({n: notes[i], cls: i === pos ? 'cur' : i < pos ? 'dim' : ''});
+  const lo = loop ? loop.a : 0, hi = loop ? loop.b : notes.length - 1;
+  const from = Math.max(lo, pos - 1), items = [];
+  for (let i = from; i <= Math.min(hi, from + 5); i++) items.push({n: notes[i], cls: i === pos ? 'cur' : i < pos ? 'dim' : ''});
   staffSVG(items);
 }
 
@@ -347,7 +368,9 @@ function hint(m, n){
   else how = `a little to the ${dir}`;
   return `That was ${heard}. ${letterOf(n)} is ${how}.`;
 }
-function onNote(m, fromTouch){
+function onNote(m, fromTouch, t){
+  addPracticeTime();
+  if (mode === 'practice' && style === 'along'){ alongNote(m, t || performance.now() / 1000); return; }
   if (mode === 'free'){
     lastHeard = noteFromMidi(m); freeHist.push(lastHeard); if (freeHist.length > 60) freeHist.shift();
     flash(m, 'on', 700); if (!fromTouch) centerKey(m, true);
@@ -364,6 +387,7 @@ function onNote(m, fromTouch){
     if (m !== n.midi) msg += ` (You played it ${m > n.midi ? 'an octave higher' : 'an octave lower'}, which counts.)`;
     setFb(msg, 'ok');
     pos++;
+    if (loop && pos > loop.b){ loopPassDone(); return; }
     if (pos >= notes.length) finish();
     render();
   } else {
@@ -374,6 +398,7 @@ function onNote(m, fromTouch){
 }
 function finish(){
   done = true;
+  $('dTitle').textContent = 'Song complete'; $('tempoAdjBtn').hidden = true;
   const clean = marks.filter(x => x === 'ok').length, pct = Math.round(clean / notes.length * 100);
   const secs = Math.round((performance.now() - t0) / 1000), prev = best[song.id];
   if (prev === undefined || pct > prev){ best[song.id] = pct; store.set('best', best); }
@@ -381,7 +406,230 @@ function finish(){
   const time = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
   $('dDetail').textContent = `${clean} of ${notes.length} notes clean · ${slips} wrong ${slips === 1 ? 'note' : 'notes'} along the way · ${time}` +
     (prev !== undefined ? (pct > prev ? ` · new best (was ${prev}%)` : ` · best ${prev}%`) : '');
-  setTimeout(() => { try { ensureAudio(); [0, 4, 7, 12].forEach((d, i) => tone(72 + d, ac.currentTime + i * 0.09, 0.3)); mutedUntil = performance.now() + 1200; } catch (e) {} }, 250);
+  logRun({id: song.id, title: song.title, mode: 'wait', pct, n: notes.length, secs});
+  chime();
+}
+function chime(){ setTimeout(() => { try { ensureAudio(); [0, 4, 7, 12].forEach((d, i) => tone(72 + d, ac.currentTime + i * 0.09, 0.3)); mutedUntil = performance.now() + 1200; } catch (e) {} }, 250); }
+
+/* ---------- loops ---------- */
+function setLoop(a, b){
+  if (a > b) [a, b] = [b, a];
+  stopAlong(true);
+  loop = {a, b, passes: 0, cleanRun: 0}; loopSel = null;
+  reset();
+  setFb(style === 'along' ? 'Tap Start to play the looped part.' : `Looping notes ${a + 1} to ${b + 1}. Start on the blue key.`, '');
+  render();
+}
+function clearLoop(){ stopAlong(true); loop = null; loopSel = null; reset(); render(); }
+function loopPassDone(){
+  loop.passes++;
+  let clean = true;
+  for (let i = loop.a; i <= loop.b; i++){ if (marks[i] !== 'ok') clean = false; marks[i] = null; tries[i] = 0; }
+  loop.cleanRun = clean ? loop.cleanRun + 1 : 0;
+  pos = loop.a;
+  let msg = clean ? `Clean pass! ${loop.cleanRun} in a row.` : `Pass ${loop.passes} done. Again from the start of the loop.`;
+  if (loop.cleanRun >= 3) msg += ' You’ve got this part. Stop looping, or pick a bigger part.';
+  setFb(msg, 'ok');
+  render();
+}
+function renderOptions(){
+  $('styleWait').setAttribute('aria-checked', String(style === 'wait'));
+  $('styleAlong').setAttribute('aria-checked', String(style === 'along'));
+  $('speedBox').hidden = style !== 'along';
+  $('paTempo').value = settings.paTempo; $('paTempoOut').textContent = settings.paTempo + ' bpm';
+  $('loopBtn').hidden = !!loop;
+  $('loopBtn').textContent = loopSel ? 'Cancel' : 'Loop a part';
+  $('loopStatus').hidden = !loop;
+  if (loop) $('loopText').textContent = `Notes ${loop.a + 1}–${loop.b + 1}` + (loop.passes ? ` · ${loop.passes} pass${loop.passes === 1 ? '' : 'es'}` : '');
+}
+
+/* ---------- play along ---------- */
+const rangeOf = () => loop ? [loop.a, loop.b] : [0, notes.length - 1];
+const tolEarly = () => Math.min(0.45, Math.max(0.2, 0.5 * pa.spb));
+const tolLate = () => Math.min(0.45, Math.max(0.2, 0.5 * pa.spb));
+const tolOnTime = () => Math.max(0.15, 0.25 * pa.spb);
+function click(when, accent){
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = 'square'; o.frequency.value = accent ? 2000 : 1500;
+  g.gain.setValueAtTime(0.0001, when); g.gain.linearRampToValueAtTime(accent ? 0.18 : 0.12, when + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, when + 0.04);
+  o.connect(g); g.connect(master); o.start(when); o.stop(when + 0.06);
+}
+function startAlong(countBeats){
+  if (!notes.length) return;
+  if (playing) stopPlay();
+  countBeats = countBeats || 4;
+  const [a, b] = rangeOf(), spb = 60 / settings.paTempo, lead = 0.15;
+  const now = performance.now() / 1000, start = now + lead + countBeats * spb;
+  const starts = [], ends = []; let t = start;
+  for (let i = a; i <= b; i++){ starts[i] = t; t += notes[i].b * spb; ends[i] = t; }
+  pa = {a, b, spb, t0: start, starts, ends, hit: {}, wrong: 0, running: true, lastCount: -1, began: pa && pa.began ? pa.began : now};
+  for (let i = a; i <= b; i++){ marks[i] = null; tries[i] = 0; }
+  pos = a; done = false;
+  try {
+    ensureAudio();
+    const base = ac.currentTime + lead;
+    for (let k = 0; k < countBeats; k++) click(base + k * spb, k === 0);
+  } catch (e) {}
+  mutedUntil = performance.now() + (lead + (countBeats - 1) * spb + 0.12) * 1000;
+  setFb('Get ready…', '');
+  render();
+  cancelAnimationFrame(paRaf); paTick();
+}
+function stopAlong(quiet){
+  if (!pa) return;
+  pa.running = false; cancelAnimationFrame(paRaf);
+  $('bigNote').classList.remove('count');
+  if (!quiet){ setFb('Stopped. Tap Start to go again.', ''); render(); }
+}
+function paTick(){
+  if (!pa || !pa.running) return;
+  paRaf = requestAnimationFrame(paTick);
+  const now = performance.now() / 1000, bar = $('beatBar').firstElementChild;
+  if (now < pa.t0){
+    const left = Math.ceil((pa.t0 - now) / pa.spb - 1e-6);
+    if (left !== pa.lastCount){
+      pa.lastCount = left;
+      $('bigNote').className = 'bignote count'; $('bigLetter').textContent = left; $('bigSub').textContent = 'get ready';
+    }
+    bar.style.width = '0';
+    return;
+  }
+  let changed = false;
+  if (pa.lastCount !== 0){ pa.lastCount = 0; $('bigNote').classList.remove('count'); changed = true; setFb('', ''); }
+  const late = tolLate();
+  for (let i = pa.a; i <= pa.b; i++){
+    if (pa.hit[i] === undefined && now > pa.ends[i] + late){ pa.hit[i] = null; marks[i] = 'miss'; changed = true; }
+  }
+  let cur = pa.a; for (let i = pa.a; i <= pa.b; i++) if (pa.starts[i] <= now) cur = i;
+  if (cur !== pos){ pos = cur; changed = true; }
+  if (changed) render();
+  bar.style.width = (Math.min(1, (now - pa.starts[pos]) / (pa.ends[pos] - pa.starts[pos])) * 100) + '%';
+  if (now > pa.ends[pa.b] + late + 0.05) endPass();
+}
+function alongNote(m, t){
+  if (!pa || !pa.running){ flash(m, 'on', 400); return; }
+  if (t < pa.t0 - tolEarly()) return;                    // during the count-in
+  let bestI = -1, bestD = 1e9;
+  for (let i = pa.a; i <= pa.b; i++){
+    if (pa.hit[i] !== undefined) continue;
+    if (t < pa.starts[i] - tolEarly() || t > pa.ends[i] + tolLate()) continue;
+    if (!(settings.anyOct ? pcEq(m, notes[i].midi) : m === notes[i].midi)) continue;
+    const d = Math.abs(t - pa.starts[i]);
+    if (d < bestD){ bestD = d; bestI = i; }
+  }
+  if (bestI >= 0){
+    const dt = t - pa.starts[bestI], onTime = Math.abs(dt) <= tolOnTime();
+    pa.hit[bestI] = dt; marks[bestI] = onTime ? 'ok' : 'slip';
+    flash(notes[bestI].midi, 'hit', 280);
+    setFb(onTime ? 'On time' : (dt < 0 ? 'A bit early' : 'A bit late'), onTime ? 'ok' : '');
+    renderStrip();
+  } else {
+    pa.wrong++; flash(m, 'miss', 400);
+    setFb(`That was ${midiName(m, false)}`, 'bad');
+  }
+}
+function passStats(){
+  const n = pa.b - pa.a + 1; let hits = 0, onTime = 0, sum = 0;
+  for (let i = pa.a; i <= pa.b; i++){ const d = pa.hit[i]; if (typeof d === 'number'){ hits++; sum += d; if (Math.abs(d) <= tolOnTime()) onTime++; } }
+  return {n, hits, onTime, wrong: pa.wrong, avg: hits ? sum / hits : 0};
+}
+function endPass(){
+  const r = passStats();
+  if (loop){
+    loop.passes++;
+    loop.cleanRun = r.onTime === r.n && !r.wrong ? loop.cleanRun + 1 : 0;
+    let msg = `Pass ${loop.passes}: ${r.onTime} of ${r.n} on time.`;
+    if (loop.cleanRun >= 3) msg += ' Nailed it three times. Try it faster, or stop looping.';
+    pa.running = false;
+    startAlong(2);
+    setFb(msg, r.onTime === r.n ? 'ok' : '');
+    return;
+  }
+  pa.running = false; cancelAnimationFrame(paRaf); done = true;
+  const pct = Math.round(r.onTime / r.n * 100), hitPct = Math.round(r.hits / r.n * 100);
+  $('dTitle').textContent = 'Play-along done';
+  $('dScore').innerHTML = `${pct}%<small>of notes on the beat</small>`;
+  const beatMs = Math.round(Math.abs(r.avg) * 1000);
+  let detail = `${r.hits} of ${r.n} notes played (${hitPct}%) · ${r.onTime} on the beat · ${r.wrong} wrong ${r.wrong === 1 ? 'note' : 'notes'} · ${settings.paTempo} bpm`;
+  if (r.hits >= 4 && beatMs >= 60) detail += r.avg > 0 ? ` · on average you were ${beatMs} ms behind the beat` : ` · on average you were ${beatMs} ms ahead of the beat`;
+  $('dDetail').textContent = detail;
+  const adj = $('tempoAdjBtn');
+  if (pct >= 90 && settings.paTempo < 160){ adj.hidden = false; adj.dataset.to = Math.min(160, settings.paTempo + 10); adj.textContent = `Try ${adj.dataset.to} bpm`; }
+  else if (pct < 60 && settings.paTempo > 30){ adj.hidden = false; adj.dataset.to = Math.max(30, settings.paTempo - 10); adj.textContent = `Slow down to ${adj.dataset.to} bpm`; }
+  else adj.hidden = true;
+  logRun({id: song.id, title: song.title, mode: 'along', pct, hit: hitPct, n: r.n, tempo: settings.paTempo});
+  render();
+  chime();
+}
+
+/* ---------- practice history ---------- */
+let lastActivity = 0, unsaved = 0;
+const dayKey = d => (d || new Date()).toLocaleDateString('en-CA');
+function addPracticeTime(){
+  const now = Date.now();
+  if (lastActivity && now - lastActivity < 30000){
+    const k = dayKey(); days[k] = (days[k] || 0) + (now - lastActivity) / 1000;
+    if (++unsaved >= 8){ store.set('days', days); unsaved = 0; }
+  }
+  lastActivity = now;
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden'){ store.set('days', days); unsaved = 0; } });
+function logRun(entry){
+  history.push(Object.assign({t: Date.now()}, entry));
+  if (history.length > 500) history.splice(0, history.length - 500);
+  store.set('history', history); store.set('days', days); unsaved = 0; keepStorage();
+}
+const fmtTime = sec => { const m = Math.round(sec / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+function practicedOn(key){ return (days[key] || 0) >= 30 || history.some(h => dayKey(new Date(h.t)) === key); }
+function streakDays(){
+  const d = new Date(); let n = 0;
+  for (let k = 0; k < 400; k++){
+    const key = dayKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() - k));
+    if (practicedOn(key)) n++; else if (k > 0) break;
+  }
+  return n;
+}
+function whenText(t){
+  const d = new Date(t), today = new Date(), y = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  const time = d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+  if (dayKey(d) === dayKey(today)) return 'Today ' + time;
+  if (dayKey(d) === dayKey(y)) return 'Yesterday ' + time;
+  return d.toLocaleDateString([], {month: 'short', day: 'numeric'}) + ' ' + time;
+}
+const MODE_NAME = {wait: 'Wait for me', along: 'Play along', check: 'Recording'};
+function renderProgress(){
+  const el = $('progressPanel');
+  const today = new Date(), last14 = [];
+  for (let k = 13; k >= 0; k--){ const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - k); last14.push({d, key: dayKey(d), sec: days[dayKey(d)] || 0}); }
+  const week = last14.slice(-7).reduce((a, x) => a + x.sec, 0), total = Object.values(days).reduce((a, x) => a + x, 0);
+  const runs = history.filter(h => h.mode !== 'check').length;
+  if (!history.length && total < 60){
+    el.innerHTML = `<h2>Your practice</h2><p class="mute">Nothing here yet. Finish a song, a play-along or a recording check and it shows up here, along with how many minutes you practice each day and your streak.</p>`;
+    return;
+  }
+  const max = Math.max(60, ...last14.map(x => x.sec));
+  const bars = last14.map((x, i) => {
+    const h = Math.round(x.sec / max * 100), min = Math.round(x.sec / 60);
+    const label = x.d.toLocaleDateString([], {weekday: 'long', month: 'short', day: 'numeric'}) + ': ' + (min ? min + ' minutes' : 'no practice');
+    return `<div class="${i === 13 ? 'today' : ''}" style="--h:${h}%" title="${esc(label)}" aria-label="${esc(label)}">${min ? `<em>${min}</em>` : ''}<i class="${min ? '' : 'zero'}" style="height:${h}%"></i><span>${esc(x.d.toLocaleDateString([], {weekday: 'narrow'}))}</span></div>`;
+  }).join('');
+  const by = {};
+  for (const h of history){ (by[h.id] = by[h.id] || {title: h.title, runs: []}).runs.push(h); by[h.id].title = h.title; }
+  const songs = Object.entries(by).sort((a, b) => b[1].runs[b[1].runs.length - 1].t - a[1].runs[a[1].runs.length - 1].t).slice(0, 12).map(([id, v]) => {
+    const lastRun = v.runs[v.runs.length - 1], along = v.runs.filter(r => r.mode === 'along').pop();
+    const bits = [`${v.runs.length} ${v.runs.length === 1 ? 'run' : 'runs'}`, 'last ' + whenText(lastRun.t).toLowerCase()];
+    if (best[id] !== undefined) bits.push(`best ${best[id]}%`);
+    if (along) bits.push(`play-along ${along.pct}% at ${along.tempo} bpm`);
+    const spark = v.runs.slice(-8).map(r => `<i style="height:${Math.max(8, r.pct)}%" title="${esc(MODE_NAME[r.mode] + ' ' + r.pct + '%')}"></i>`).join('');
+    return `<div class="sr"><b>${esc(v.title)}</b><small>${esc(bits.join(' · '))}</small><span class="spark" aria-label="Recent scores">${spark}</span></div>`;
+  }).join('');
+  const recent = history.slice(-8).reverse().map(h => `<li>${esc(h.title)} <span>· ${esc(MODE_NAME[h.mode] || '')} · ${h.pct}%${h.tempo ? ' at ' + h.tempo + ' bpm' : ''} · ${esc(whenText(h.t))}</span></li>`).join('');
+  el.innerHTML = `<h2>Your practice</h2>
+    <div class="stats"><div><b>${streakDays()}</b><span>day streak</span></div><div><b>${esc(fmtTime(week))}</b><span>last 7 days</span></div><div><b>${esc(fmtTime(total))}</b><span>all time</span></div><div><b>${runs}</b><span>${runs === 1 ? 'song' : 'songs'} finished</span></div></div>
+    <h3>Minutes per day</h3><div class="days14">${bars}</div>
+    ${songs ? `<h3>Songs</h3><div class="songs">${songs}</div>` : ''}
+    ${recent ? `<h3>Recent</h3><ul class="recent">${recent}</ul>` : ''}
+    <p class="hint" style="margin-top:14px">Practice time counts while you’re playing notes. It’s saved on this device and included in backups.</p>`;
 }
 
 /* ---------- keep the screen on while listening ---------- */
@@ -461,12 +709,12 @@ async function startMic(){
   analyser = ac.createAnalyser(); analyser.fftSize = 4096; analyser.smoothingTimeConstant = 0;
   src.connect(analyser);
   abuf = new Float32Array(analyser.fftSize);
-  tracker = makeTracker(m => { if (performance.now() < mutedUntil) return; if (setup) setupNote(m); else onNote(m); });
+  tracker = makeTracker((m, t) => { if (performance.now() < mutedUntil) return; if (setup) setupNote(m); else onNote(m, false, t); });
   listening = true; keepAwake(true);
   if ($('fb').textContent === startTip) setFb('', '');
   $('micBtn').textContent = 'Stop listening'; $('micBtn').classList.add('live');
   calibrate();
-  loop();
+  micLoop();
   return true;
 }
 function calibrate(){ calib = {until: performance.now() + 700, vals: []}; $('heard').textContent = 'Hush, measuring…'; }
@@ -478,9 +726,9 @@ function stopMic(){
   $('heard').textContent = 'Mic off'; $('lvl').style.width = '0';
 }
 const dbPct = r => Math.max(0, Math.min(100, (20 * Math.log10(Math.max(r, 1e-6)) + 60) / 54 * 100));
-function loop(){
+function micLoop(){
   if (!listening) return;
-  raf = requestAnimationFrame(loop);
+  raf = requestAnimationFrame(micLoop);
   analyser.getFloatTimeDomainData(abuf);
   const w = analyzeWindow(abuf, ac.sampleRate), now = performance.now();
   $('lvl').style.width = dbPct(w.rms) + '%';
@@ -576,7 +824,7 @@ function openIntro(){ showIntroStep(0); openSheet('intro'); $('introNext').focus
 function finishIntro(){ store.set('introDone', true); closeSheet('intro'); }
 
 /* ---------- backups ---------- */
-function backupText(){ return JSON.stringify({app: 'key-coach', version: 1, saved: new Date().toISOString(), songs: custom, best, settings}); }
+function backupText(){ store.set('days', days); return JSON.stringify({app: 'key-coach', version: 2, saved: new Date().toISOString(), songs: custom, best, settings, history, days}); }
 function backupMsg(text){ $('backupMsg').textContent = text; }
 function restoreFrom(text){
   let d;
@@ -593,9 +841,22 @@ function restoreFrom(text){
   if (d.best && typeof d.best === 'object') for (const [k, v] of Object.entries(d.best)){
     if (typeof v === 'number' && v >= 0 && v <= 100 && (best[k] === undefined || v > best[k])){ best[k] = v; scores++; }
   }
-  store.set('songs', custom); store.set('best', best);
+  let runs = 0;
+  if (Array.isArray(d.history)){
+    const seen = new Set(history.map(h => h.t + '|' + h.id + '|' + h.mode));
+    for (const h of d.history){
+      if (!h || typeof h.t !== 'number' || typeof h.id !== 'string' || typeof h.pct !== 'number') continue;
+      const k = h.t + '|' + h.id + '|' + h.mode; if (seen.has(k)) continue; seen.add(k);
+      history.push({t: h.t, id: String(h.id).slice(0, 40), title: String(h.title || '').slice(0, 120), mode: ['wait', 'along', 'check'].includes(h.mode) ? h.mode : 'wait',
+        pct: Math.max(0, Math.min(100, h.pct)), n: +h.n || 0, ...(h.tempo ? {tempo: +h.tempo} : {}), ...(h.secs ? {secs: +h.secs} : {}), ...(h.hit ? {hit: +h.hit} : {})});
+      runs++;
+    }
+    history.sort((a, b) => a.t - b.t); if (history.length > 500) history.splice(0, history.length - 500);
+  }
+  if (d.days && typeof d.days === 'object') for (const [k, v] of Object.entries(d.days)) if (/^\d{4}-\d{2}-\d{2}$/.test(k) && typeof v === 'number') days[k] = Math.max(days[k] || 0, v);
+  store.set('songs', custom); store.set('best', best); store.set('history', history); store.set('days', days);
   if (song) loadSong(song.id);
-  return `Restored ${added} new song${added === 1 ? '' : 's'}` + (updated ? `, updated ${updated}` : '') + ` and ${scores} best score${scores === 1 ? '' : 's'}.`;
+  return `Restored ${added} new song${added === 1 ? '' : 's'}` + (updated ? `, updated ${updated}` : '') + `, ${scores} best score${scores === 1 ? '' : 's'} and ${runs} practice run${runs === 1 ? '' : 's'}.`;
 }
 
 /* ---------- offline support (only where service workers are allowed) ---------- */
@@ -627,7 +888,9 @@ function showCheck(events){
   if (!events.length){ checkMarks = null; renderStrip(); $('ckRes').innerHTML = '<p class="err">No notes came through. Record closer to the keyboard, or turn it up a little.</p>'; return; }
   const al = alignNotes(notes.map(n => n.midi), events.map(e => e.midi), settings.anyOct);
   checkMarks = al.res;
-  const ok = al.res.filter(r => r.s === 'ok').length, wrong = al.res.filter(r => r.s === 'wrong').length, missed = al.res.filter(r => r.s === 'missed').length;
+  const okN = al.res.filter(r => r.s === 'ok').length;
+  logRun({id: song.id, title: song.title, mode: 'check', pct: Math.round(okN / notes.length * 100), n: notes.length});
+  const ok = okN, wrong = al.res.filter(r => r.s === 'wrong').length, missed = al.res.filter(r => r.s === 'missed').length;
   const spots = [];
   al.res.forEach((r, i) => { if (r.s !== 'ok' && spots.length < 6) spots.push(`<li>Note ${i + 1}, ${esc(letterOf(notes[i]))}: ${r.s === 'wrong' ? 'you played ' + esc(midiName(r.p, false)) : 'not heard'}</li>`); });
   const parts = [];
@@ -702,9 +965,10 @@ function pickTrack(which){
 /* ---------- modes ---------- */
 function setMode(m){
   if (playing) stopPlay();
+  if (m !== 'practice') stopAlong(true);
   mode = m; setFb(mode === 'practice' && !listening && !pos ? startTip : '', '');
   buildKeyboard(); render();
-  store.set('mode', m === 'check' ? 'practice' : m);
+  store.set('mode', m === 'check' || m === 'progress' ? 'practice' : m);
 }
 
 /* ---------- events ---------- */
@@ -751,6 +1015,11 @@ $('bigNote').addEventListener('click', () => {
 $('strip').addEventListener('click', e => {
   const c = e.target.closest('.chip'); if (!c) return;
   const i = +c.dataset.i;
+  if (loopSel && mode === 'practice'){
+    if (loopSel.a === null){ loopSel.a = i; renderStrip(); setFb('Now tap the last note of the part.', ''); }
+    else setLoop(loopSel.a, i);
+    return;
+  }
   if (mode === 'free'){ const n = freeHist[i]; if (n){ playNow(n.midi); flash(n.midi, 'on', 600); } return; }
   const n = notes[i]; if (!n) return;
   playNow(n.midi); flash(n.midi, 'on', 900); centerKey(n.midi, true);
@@ -763,15 +1032,51 @@ $('fsHelp').addEventListener('click', e => { if (e.target.id === 'fsHelp') close
 $('restore').addEventListener('click', e => { if (e.target.id === 'restore') closeSheet('restore'); });
 $('hearBtn').addEventListener('click', () => {
   if (mode === 'free'){ playSeq(freeHist.slice(-24), (i, n) => { if (n) flash(n.midi, 'on', 300); }); return; }
-  const start = (mode === 'practice' && !done) ? pos : 0;
-  playSeq(notes.slice(start), (i, n) => { if (n) flash(n.midi, 'on', Math.max(200, n.b * 60000 / settings.tempo * 0.8)); });
+  if (mode === 'practice' && pa && pa.running) stopAlong();
+  const [a, b] = rangeOf();
+  const start = (mode === 'practice' && !done && style === 'wait') ? Math.max(a, pos) : a;
+  const tempo = mode === 'practice' && style === 'along' ? settings.paTempo : settings.tempo;
+  const saved = settings.tempo; settings.tempo = tempo;
+  playSeq(notes.slice(start, b + 1), (i, n) => { if (n) flash(n.midi, 'on', Math.max(200, n.b * 60000 / tempo * 0.8)); });
+  settings.tempo = saved;
 });
-$('restartBtn').addEventListener('click', () => {
+$('restartBtn').addEventListener('click', async () => {
   if (playing) stopPlay();
   if (mode === 'free'){ freeHist = []; lastHeard = null; render(); return; }
+  if (mode === 'practice' && style === 'along'){
+    if (pa && pa.running){ stopAlong(); return; }
+    if (!listening) await startMic();
+    reset(true); startAlong(); return;
+  }
   reset(true); render();
 });
-$('againBtn').addEventListener('click', () => { reset(true); render(); });
+$('againBtn').addEventListener('click', () => { reset(true); if (style === 'along') startAlong(); else render(); });
+$('tempoAdjBtn').addEventListener('click', () => {
+  settings.paTempo = +$('tempoAdjBtn').dataset.to; store.set('settings', settings);
+  reset(true); startAlong();
+});
+function setStyle(s){
+  if (s === style) return;
+  stopAlong(true); style = s; settings.style = s; store.set('settings', settings);
+  if (loop){ loop.passes = 0; loop.cleanRun = 0; }
+  reset(); render();
+}
+$('styleWait').addEventListener('click', () => setStyle('wait'));
+$('styleAlong').addEventListener('click', () => setStyle('along'));
+$('paTempo').addEventListener('input', e => { settings.paTempo = +e.target.value; $('paTempoOut').textContent = settings.paTempo + ' bpm'; store.set('settings', settings); });
+$('loopBtn').addEventListener('click', () => {
+  if (loopSel){ loopSel = null; setFb('', ''); render(); return; }
+  stopAlong(true); loopSel = {a: null};
+  setFb('Tap the first note of the part you want to loop, in the row of notes above.', '');
+  render();
+});
+$('loopClear').addEventListener('click', clearLoop);
+$('fbLink').addEventListener('click', () => {
+  const body = ['What happened:', '', '', 'What you expected:', '', '', 'Your keyboard or piano:', '', '', '---',
+    `Key Coach build: ${BUILD}`, `Browser: ${navigator.userAgent}`, `Screen: ${screen.width}x${screen.height}, window ${innerWidth}x${innerHeight}`,
+    `Song: ${song ? song.title : ''}`, `Mic sensitivity: ${settings.sens}`].join('\n');
+  $('fbLink').href = 'https://github.com/emcallahan/key-coach/issues/new?title=' + encodeURIComponent('Feedback: ') + '&body=' + encodeURIComponent(body);
+});
 $('nextBtn').addEventListener('click', () => {
   const list = allSongs(), i = list.findIndex(s => s.id === song.id);
   loadSong(list[(i + 1) % list.length].id);

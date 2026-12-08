@@ -7,6 +7,11 @@ A beginner keyboard practice app that runs in the browser. Pick a song, and it l
 - **Practice**: waits on each note. Right notes turn green, wrong ones turn red with a hint like "E is one white key to the left."
 - **Free play**: lights up and names whatever key you play. Handy for finding middle C.
 - **Check a recording**: grades a voice memo or video of you playing the song and lists the spots to work on.
+- **Progress**: practice streak, minutes per day for the last two weeks, and each song's recent scores.
+
+Practice has two styles. **Wait for me** waits on each note. **Play along** moves at the speed you set after a four-beat count-in and scores each note as on time, early, late or missed, with your average timing at the end. In either style, **Loop a part** repeats just the notes you pick.
+
+Feedback goes to [GitHub Issues](https://github.com/emcallahan/key-coach/issues); the link in Settings fills in your browser and screen size.
 
 Turn your phone sideways for a big-keyboard layout that fills the screen with two-plus octaves. The full-screen button hides the browser bars on Android; on iPhone, add the page to your Home Screen to get the same effect. The screen stays awake while it's listening.
 
