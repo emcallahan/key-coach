@@ -4,7 +4,7 @@ const store = {
   get(k, d){ try { const v = localStorage.getItem('kc.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
   set(k, v){ try { localStorage.setItem('kc.' + k, JSON.stringify(v)); } catch (e) {} }
 };
-const settings = Object.assign({anyOct: true, letters: true, blackNames: false, sens: 7, tempo: 90, clef: 'auto', style: 'wait', paTempo: 60}, store.get('settings', {}));
+const settings = Object.assign({anyOct: true, letters: true, blackNames: false, sens: 7, tempo: 90, clef: 'auto', style: 'wait', paTempo: 60, repeat: false}, store.get('settings', {}));
 let history = store.get('history', []), days = store.get('days', {});
 const BUILD = '__BUILD__';
 let custom = store.get('songs', []);
@@ -134,7 +134,7 @@ function loadSong(id){
   store.set('last', song.id);
   checkMarks = null; $('ckRes').innerHTML = ''; $('ckAudio').hidden = true;
   if (typeof stopAlong === 'function') stopAlong(true);
-  loop = null; loopSel = null;
+  loop = settings.repeat && notes.length ? wholeLoop() : null; loopSel = null;
   reset();
   buildKeyboard();
   render();
@@ -412,6 +412,14 @@ function finish(){
 function chime(){ setTimeout(() => { try { ensureAudio(); [0, 4, 7, 12].forEach((d, i) => tone(72 + d, ac.currentTime + i * 0.09, 0.3)); mutedUntil = performance.now() + 1200; } catch (e) {} }, 250); }
 
 /* ---------- loops ---------- */
+const wholeLoop = () => ({a: 0, b: notes.length - 1, passes: 0, cleanRun: 0, auto: true});
+const isWhole = () => loop && loop.a === 0 && loop.b === notes.length - 1;
+function setRepeat(on){
+  settings.repeat = on; store.set('settings', settings);
+  if (on && !loop){ loop = wholeLoop(); setFb(style === 'along' ? 'Song on repeat. Tap Start to play.' : 'Song on repeat. It starts over each time you finish.', ''); }
+  if (!on && loop && loop.auto){ loop = null; setFb('', ''); }
+  render();
+}
 function setLoop(a, b){
   if (a > b) [a, b] = [b, a];
   stopAlong(true);
@@ -421,15 +429,27 @@ function setLoop(a, b){
   setFb(style === 'along' ? 'Tap Start to play the looped part.' : whole ? 'Looping the whole song. Start on the blue key.' : `Looping notes ${a + 1} to ${b + 1}. Start on the blue key.`, '');
   render();
 }
-function clearLoop(){ stopAlong(true); loop = null; loopSel = null; reset(); render(); }
+function clearLoop(){ stopAlong(true); loop = settings.repeat ? wholeLoop() : null; loopSel = null; reset(); render(); }
 function loopPassDone(){
   loop.passes++;
-  let clean = true;
-  for (let i = loop.a; i <= loop.b; i++){ if (marks[i] !== 'ok') clean = false; marks[i] = null; tries[i] = 0; }
+  const whole = isWhole(), len = loop.b - loop.a + 1;
+  let cleanN = 0;
+  for (let i = loop.a; i <= loop.b; i++){ if (marks[i] === 'ok') cleanN++; marks[i] = null; tries[i] = 0; }
+  const clean = cleanN === len;
   loop.cleanRun = clean ? loop.cleanRun + 1 : 0;
+  let msg;
+  if (whole){
+    const pct = Math.round(cleanN / len * 100), prev = best[song.id];
+    if (prev === undefined || pct > prev){ best[song.id] = pct; store.set('best', best); }
+    logRun({id: song.id, title: song.title, mode: 'wait', pct, n: len, secs: t0 ? Math.round((performance.now() - t0) / 1000) : 0});
+    msg = clean ? `Clean run! ${loop.cleanRun} in a row. Again from the top.` : `Run ${loop.passes} done: ${pct}% right first try. Again from the top.`;
+    if (song.pool){ notes = songNotes(song); marks = notes.map(() => null); tries = notes.map(() => 0); loop.b = notes.length - 1; }
+  } else {
+    msg = clean ? `Clean pass! ${loop.cleanRun} in a row.` : `Pass ${loop.passes} done. Again from the start of the loop.`;
+    if (loop.cleanRun >= 3) msg += ' You’ve got this part. Stop looping, or pick a bigger part.';
+  }
+  t0 = 0; slips = 0;
   pos = loop.a;
-  let msg = clean ? `Clean pass! ${loop.cleanRun} in a row.` : `Pass ${loop.passes} done. Again from the start of the loop.`;
-  if (loop.cleanRun >= 3) msg += ' You’ve got this part. Stop looping, or pick a bigger part.';
   setFb(msg, 'ok');
   render();
 }
@@ -438,10 +458,13 @@ function renderOptions(){
   $('styleAlong').setAttribute('aria-checked', String(style === 'along'));
   $('speedBox').hidden = style !== 'along';
   $('paTempo').value = settings.paTempo; $('paTempoOut').textContent = settings.paTempo + ' bpm';
-  $('loopBtn').hidden = !!loop;
+  $('repeatBtn').setAttribute('aria-pressed', String(!!settings.repeat));
+  const part = loop && !loop.auto;
+  $('loopBtn').hidden = part;
   $('loopBtn').textContent = 'Loop a part';
-  $('loopStatus').hidden = !loop;
-  if (loop) $('loopText').textContent = `Notes ${loop.a + 1}–${loop.b + 1}` + (loop.passes ? ` · ${loop.passes} pass${loop.passes === 1 ? '' : 'es'}` : '');
+  $('loopStatus').hidden = !part;
+  if (part) $('loopText').textContent = (isWhole() ? 'Whole song' : `Notes ${loop.a + 1}–${loop.b + 1}`) + (loop.passes ? ` · ${loop.passes} ${isWhole() ? 'run' : 'pass'}${loop.passes === 1 ? '' : (isWhole() ? 's' : 'es')}` : '');
+  $('repeatBtn').textContent = settings.repeat && loop && loop.auto && loop.passes ? `Repeat song · ${loop.passes}` : 'Repeat song';
 }
 
 /* ---------- play along ---------- */
@@ -539,7 +562,8 @@ function endPass(){
   if (loop){
     loop.passes++;
     loop.cleanRun = r.onTime === r.n && !r.wrong ? loop.cleanRun + 1 : 0;
-    let msg = `Pass ${loop.passes}: ${r.onTime} of ${r.n} on time.`;
+    if (isWhole()) logRun({id: song.id, title: song.title, mode: 'along', pct: Math.round(r.onTime / r.n * 100), hit: Math.round(r.hits / r.n * 100), n: r.n, tempo: settings.paTempo});
+    let msg = `${isWhole() ? 'Run' : 'Pass'} ${loop.passes}: ${r.onTime} of ${r.n} on time.`;
     if (loop.cleanRun >= 3) msg += ' Nailed it three times. Try it faster, or stop looping.';
     pa.running = false;
     startAlong(2);
@@ -1099,6 +1123,7 @@ $('lpNotes').addEventListener('click', e => {
 });
 $('lpGo').addEventListener('click', () => { if (lpPick.a === null || lpPick.b === null) return; closeSheet('loopPick'); setLoop(lpPick.a, lpPick.b); });
 $('loopClear').addEventListener('click', clearLoop);
+$('repeatBtn').addEventListener('click', () => setRepeat(!settings.repeat));
 $('fbLink').addEventListener('click', () => {
   const body = ['What happened:', '', '', 'What you expected:', '', '', 'Your keyboard or piano:', '', '', '---',
     `Key Coach build: ${BUILD}`, `Browser: ${navigator.userAgent}`, `Screen: ${screen.width}x${screen.height}, window ${innerWidth}x${innerHeight}`,
