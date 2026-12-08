@@ -14,6 +14,14 @@ The staff switches between treble clef, bass clef and the grand staff (both toge
 
 Built-in songs are public-domain tunes. Add your own by typing notes (`E4 D4 C4:2`, where C4 is middle C) or importing a MIDI file.
 
+## Privacy
+
+Everything happens in your browser. The microphone sound is analyzed on your device and never recorded or uploaded, and your songs, scores and settings are kept in your browser's local storage. There are no accounts, cookies, analytics or third-party requests; even the fonts are served from this repo. Settings has a backup button to download or copy your songs and scores.
+
+## First run and setup
+
+New visitors get a three-step intro, then a sound check: play middle C three times and Key Coach confirms it can hear the keyboard and sets the mic sensitivity. If the mic can't start, it explains why for that platform, including links opened inside social apps' built-in browsers, which usually can't use the mic. After the first visit it works offline.
+
 ## How it hears notes
 
 Everything runs locally in the page, with no server and no sign-up. The mic signal is downsampled to 16 kHz. A new note starts at a jump in loudness from quiet or a spike in spectral flux, measured against the last few frames so echoes and the wobble of a ringing note don't count. The note's pitch is read from the energy that appeared since the key strike, by matching harmonic patterns, and only sounds with a clear pitch are accepted. Overtones of a note that's still ringing are ignored unless most of what's sounding is new. One note at a time, so melodies work and chords don't.

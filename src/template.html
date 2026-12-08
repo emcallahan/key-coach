@@ -12,16 +12,33 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" type="image/png" href="icon-192.png">
 <title>Key Coach</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet">
-<link href="https://fonts.googleapis.com/css2?family=Noto+Music&text=%F0%9D%84%9E%F0%9D%84%A2&display=block" rel="stylesheet">
+<meta name="description" content="Free beginner keyboard practice in your browser. Pick a song, the key to play lights up, and Key Coach listens through your mic to check each note.">
+<link rel="canonical" href="https://emcallahan.github.io/key-coach/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Key Coach">
+<meta property="og:title" content="Key Coach: learn keyboard one note at a time">
+<meta property="og:description" content="Pick a song, play the key that lights up, and it listens to tell you if you got it right. Free, no sign-up, works on your phone.">
+<meta property="og:url" content="https://emcallahan.github.io/key-coach/">
+<meta property="og:image" content="https://emcallahan.github.io/key-coach/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Key Coach: a piano keyboard with the next key lit up in blue">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="fonts/figtree-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/fraunces-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
 <style>
 /* VOICE: a patient practice-room coach; calm, clear, encouraging, no clutter.
    IDEA: the piano itself. A lacquer keyboard band with its red felt strip carries the page.
    PICTURE: the live keyboard with the key to play lit up, beside a big note card and a real staff.
    COLOUR and TYPE: white page, piano-black housing, felt red; one blue for "play this", green/amber/red for results. Fraunces for notes, Figtree for UI.
    LAYOUT: song bar, note card + staff, full-bleed keyboard, controls; one column on phones. */
+@font-face{font-family:"Figtree";font-style:normal;font-weight:400;font-display:swap;src:url(fonts/figtree-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:"Figtree";font-style:normal;font-weight:500;font-display:swap;src:url(fonts/figtree-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:"Figtree";font-style:normal;font-weight:600;font-display:swap;src:url(fonts/figtree-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:"Figtree";font-style:normal;font-weight:700;font-display:swap;src:url(fonts/figtree-latin-700-normal.woff2) format("woff2")}
+@font-face{font-family:"Fraunces";font-style:normal;font-weight:600;font-display:swap;src:url(fonts/fraunces-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:"Fraunces";font-style:normal;font-weight:700;font-display:swap;src:url(fonts/fraunces-latin-700-normal.woff2) format("woff2")}
+@font-face{font-family:"Noto Music";font-style:normal;font-weight:400;font-display:block;src:url(fonts/noto-music-gclef.woff2) format("woff2");unicode-range:U+1D11E}
 :root{color-scheme:light;
   --bg:#ffffff;--ink:#151517;--mute:#5b5b63;--line:#e3e3e8;--card:#ffffff;--soft:#f3f3f6;--blue:#1f5bff;--blueSoft:#e6edff;
   --lac:#0c0c0e;--felt:#a3172b;--ok:#0f9d68;--slip:#d98a00;--bad:#e0453f;
@@ -221,6 +238,27 @@ details.settings{padding-bottom:max(40px,env(safe-area-inset-bottom))}
   .bignote{width:60px}.bignote span{font-size:36px}.bignote small{display:none}
 }
 @media (max-width:430px){.songbtn small{display:none}}
+/* first run, sound check, backups, notices */
+.intro h2{font:700 28px/1.15 var(--serif);margin:10px 0 10px}
+.intro ul{padding-left:20px;margin:0 0 10px}.intro li{margin:6px 0}
+.steps{display:flex;gap:6px}.steps i{width:26px;height:4px;border-radius:2px;background:var(--line)}.steps i.on{background:var(--blue)}
+.lvl.big{height:12px;border-radius:6px;margin:14px 0 4px}
+.hits{display:flex;gap:12px;margin:14px 0 6px}
+.hits span{width:40px;height:40px;border-radius:50%;border:2px dashed var(--line);display:grid;place-items:center;font:700 18px var(--sans)}
+.hits span.on{border:0;background:var(--ok);color:#fff}.hits span.on::before{content:"✓"}
+.bk{margin:4px 0 18px;max-width:68ch}.bk b{display:block;margin-bottom:2px}
+.notice{display:flex;gap:10px;align-items:flex-start;margin:0 0 12px;padding:10px 12px;border-radius:12px;font-size:15px;
+  background:color-mix(in srgb,var(--slip) 14%,var(--card));border:1px solid color-mix(in srgb,var(--slip) 50%,var(--card))}
+.notice span{flex:1}.x.small{width:36px;height:36px;font-size:18px;flex:none}
+/* right and wrong are shown with a mark as well as a colour */
+.k.hit::after,.k.miss::after{position:absolute;left:0;right:0;bottom:40px;text-align:center;font:700 22px/1 var(--sans);color:#fff;pointer-events:none}
+.k.b.hit::after,.k.b.miss::after{bottom:28px;font-size:16px}
+.k.hit::after{content:"✓"}.k.miss::after{content:"✕"}
+.chip{position:relative}
+.chip.ok::after,.chip.slip::after,.chip.bad::after,.chip.miss::after{position:absolute;top:-6px;right:-5px;width:16px;height:16px;border-radius:50%;display:grid;place-items:center;font:700 10px/1 var(--sans);color:#fff}
+.chip.ok::after{content:"✓";background:var(--ok)}.chip.slip::after{content:"↻";background:var(--slip)}
+.chip.bad::after{content:"✕";background:var(--bad)}.chip.miss::after{content:"–";background:var(--bad)}
+.strip{padding-top:8px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
@@ -242,6 +280,8 @@ details.settings{padding-bottom:max(40px,env(safe-area-inset-bottom))}
     <button role="tab" id="tab-check" data-mode="check" aria-selected="false"><span class="wide">Check a recording</span><span class="narrow">Recording</span></button>
   </div>
   </div>
+
+  <div class="notice" id="notice" hidden><span id="noticeText"></span><button class="x small" id="noticeClose" aria-label="Dismiss">×</button></div>
 
   <div class="strip" id="strip" aria-label="Notes in this song"></div>
 
@@ -296,7 +336,13 @@ details.settings{padding-bottom:max(40px,env(safe-area-inset-bottom))}
       <label class="rng" for="sClef"><span>Staff</span><select id="sClef" class="sel"><option value="auto">Automatic, based on the song</option><option value="treble">Treble clef</option><option value="bass">Bass clef</option><option value="grand">Both clefs (grand staff)</option></select></label>
       <label class="rng" for="sSens"><span>Mic sensitivity</span><output id="sensOut"></output><input type="range" id="sSens" min="1" max="10" step="1"></label>
       <label class="rng" for="sTempo"><span>“Hear it” speed</span><output id="tempoOut"></output><input type="range" id="sTempo" min="50" max="150" step="5"></label>
-      <div><button class="btn" id="recalBtn">Re-measure room noise</button></div>
+      <div class="row"><button class="btn" id="setupBtn">Sound check</button><button class="btn" id="recalBtn">Re-measure room noise</button><button class="btn ghost" id="introBtn">Show the intro</button></div>
+    </div>
+    <div class="bk">
+      <b>Your songs and scores</b>
+      <p class="hint">They're saved in this browser on this device only. Keep a backup so they can't get lost, or to move them to another device.</p>
+      <div class="row"><button class="btn" id="backupDl">Download backup</button><button class="btn" id="backupCopy">Copy as text</button><button class="btn ghost" id="backupRestore">Restore a backup</button></div>
+      <p class="hint" id="backupMsg" aria-live="polite"></p>
     </div>
     <div class="help">
       <h3>Setting up</h3>
@@ -313,6 +359,54 @@ details.settings{padding-bottom:max(40px,env(safe-area-inset-bottom))}
       <p>Your songs, scores and settings are saved on this device only. For a Home Screen icon, use Share then Add to Home Screen on iPhone, or the ⋮ menu then Add to Home screen on Android. On iPhone the Home Screen app keeps its own storage, separate from Safari, so add your songs from there.</p>
     </div>
   </details>
+</div>
+
+<div class="sheet" id="intro" hidden role="dialog" aria-modal="true" aria-labelledby="introTitle">
+  <div class="card intro">
+    <div class="steps" aria-hidden="true"><i class="on"></i><i></i><i></i></div>
+    <section data-step="0">
+      <h2 id="introTitle">Learn keyboard one note at a time</h2>
+      <p>Pick a song. The key to play lights up blue, and its note shows on the staff. Play it on your real keyboard or piano, and Key Coach listens and moves on when you get it right.</p>
+      <p class="hint">Mistakes are fine. It waits for you, shows which key you hit, and points you to the right one.</p>
+    </section>
+    <section data-step="1" hidden>
+      <h2>Set up your phone</h2>
+      <ul>
+        <li>Prop it on the music stand, a foot or two from the keyboard's speakers.</li>
+        <li>Turn the keyboard up a little and switch off any backing rhythm or effects.</li>
+        <li>Turn the phone sideways for a bigger keyboard on screen.</li>
+      </ul>
+    </section>
+    <section data-step="2" hidden>
+      <h2>Let it listen</h2>
+      <p>Next, your browser will ask to use the microphone. The sound is checked right here on your device. Nothing is recorded or sent anywhere.</p>
+      <p class="hint">No keyboard nearby? Choose Not now and tap the keys on screen instead.</p>
+    </section>
+    <div class="row end"><button class="btn ghost" id="introSkip">Skip</button><button class="btn" id="introBack" hidden>Back</button><button class="btn primary" id="introNext">Next</button></div>
+  </div>
+</div>
+
+<div class="sheet" id="setup" hidden role="dialog" aria-modal="true" aria-labelledby="setupTitle">
+  <div class="card">
+    <div class="cardhead"><h2 id="setupTitle">Sound check</h2><button class="x" id="setupClose" aria-label="Close">×</button></div>
+    <p id="setupMsg">Measuring the room. Stay quiet for a moment…</p>
+    <div class="lvl big" aria-hidden="true"><i id="setupLvl"></i><b id="setupGate"></b></div>
+    <div class="hits" id="setupHits" aria-label="Middle C heard"><span></span><span></span><span></span></div>
+    <p class="fb" id="setupFb" aria-live="polite"></p>
+    <div class="row end"><button class="btn ghost" id="setupSkip">Skip</button><button class="btn primary" id="setupDone" hidden>Start practicing</button></div>
+  </div>
+</div>
+
+<div class="sheet" id="restore" hidden role="dialog" aria-modal="true" aria-labelledby="restoreTitle">
+  <div class="card">
+    <div class="cardhead"><h2 id="restoreTitle">Restore a backup</h2><button class="x" id="restoreClose" aria-label="Close">×</button></div>
+    <p>Choose a backup file, or paste backup text below. Songs are added to the ones you already have, and the better of each best score is kept.</p>
+    <div class="row"><label class="btn" for="restoreFile">Choose backup file</label><input type="file" id="restoreFile" accept=".json,application/json,text/plain" hidden></div>
+    <label class="f" for="restoreText">Or paste backup text</label>
+    <textarea class="t" id="restoreText" rows="5"></textarea>
+    <p class="err" id="restoreMsg" aria-live="polite"></p>
+    <div class="row end"><button class="btn primary" id="restoreGo">Restore</button></div>
+  </div>
 </div>
 
 <div class="sheet" id="fsHelp" hidden role="dialog" aria-modal="true" aria-labelledby="fsTitle">

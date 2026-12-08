@@ -292,7 +292,8 @@ function render(){
   $('ckSong').textContent = song ? song.title : '';
   renderStrip(); renderNow(); renderKeys();
 }
-function chipHTML(n, cls, i){ return `<button class="chip ${cls}" data-i="${i}" aria-label="${esc(noteName(n))}">${esc(letterOf(n))}<sub>${n.o}</sub></button>`; }
+const CHIP_SAYS = {ok: ', right first try', slip: ', right after a wrong note', bad: ', wrong note', miss: ', not heard', cur: ', play this next'};
+function chipHTML(n, cls, i){ return `<button class="chip ${cls}" data-i="${i}" aria-label="${esc(noteName(n))}${CHIP_SAYS[cls] || ''}">${esc(letterOf(n))}<sub>${n.o}</sub></button>`; }
 function renderStrip(){
   const st = $('strip');
   if (mode === 'free'){
@@ -423,6 +424,28 @@ function syncFs(){
 let stream = null, analyser = null, abuf = null, tracker = null, raf = 0, floor = 0.002, calib = null, listening = false;
 const gateNow = () => Math.max(0.0025, floor * (12 - settings.sens));
 function showMsg(text, info){ const el = $('micMsg'); el.textContent = text; el.hidden = !text; el.className = 'msg' + (info ? ' info' : ''); }
+const UA = navigator.userAgent || '';
+const isIOS = /iPad|iPhone|iPod/.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isAndroid = /Android/i.test(UA);
+// in-app browsers (social apps, Google app, Android webviews) usually can't use the mic
+const inAppBrowser = /FBAN|FBAV|FB_IAB|Instagram|Line\/|LinkedInApp|Snapchat|Pinterest|Twitter|TikTok|musical_ly|BytedanceWebview|GSA\/|; wv\)/i.test(UA);
+const openInBrowserText = isIOS ? 'Tap the ⋯ or share button and choose Open in Safari (or Open in browser).' : 'Tap the ⋮ menu and choose Open in Chrome (or Open in browser).';
+function micErrorText(e){
+  let framed = true; try { framed = window.top !== window.self; } catch (x) {}
+  const name = (e && e.name) || '';
+  if (inAppBrowser) return 'This app’s built-in browser can’t use the microphone. ' + openInBrowserText;
+  if (!window.isSecureContext) return 'The microphone only works when Key Coach is opened over a secure (https) address.';
+  if (framed && name !== 'NotFoundError') return 'The microphone is blocked in this viewer, so live listening can’t start here. Open Key Coach from its own web address in Safari or Chrome. Tapping the keys works anywhere.';
+  if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError'){
+    if (isIOS) return 'Microphone access is turned off for this site. In Safari, tap the page-settings button in the address bar (aA), choose Website Settings, set Microphone to Allow, then reload. If you opened Key Coach from your Home Screen, also check Microphone in the Safari section of the Settings app.';
+    if (isAndroid) return 'Microphone access is turned off for this site. Tap the icon just left of the web address, choose Permissions or Site settings, set Microphone to Allow, then reload the page.';
+    return 'Microphone access is turned off for this site. Click the icon just left of the web address, set Microphone to Allow, then reload the page.';
+  }
+  if (name === 'NotFoundError' || name === 'OverconstrainedError' || name === 'DevicesNotFoundError') return 'No microphone was found. Plug one in or switch to a device that has one.';
+  if (name === 'NotReadableError' || name === 'AbortError' || name === 'TrackStartError') return 'The microphone is busy. Another app or a call may be using it. Close that, then try again.';
+  if (name === 'NotSupported') return 'This browser can’t use the microphone. Try a current version of Safari or Chrome.';
+  return 'The microphone couldn’t start (' + (name || 'unknown error') + '). Reload the page and try again.';
+}
 async function startMic(){
   showMsg('');
   try {
@@ -430,21 +453,21 @@ async function startMic(){
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw Object.assign(new Error('nomedia'), {name: 'NotSupported'});
     stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}});
   } catch (e) {
-    let framed = true; try { framed = window.top !== window.self; } catch (x) {}
-    if (e && e.name === 'NotAllowedError' && !framed) showMsg('Microphone access was denied. Allow the microphone for this site in your browser settings, then tap Start listening again.');
-    else showMsg('The microphone is blocked in this viewer, so live listening can’t start here. Open Key Coach from its own web address in Safari or Chrome to listen live, or use Check a recording. Tapping the keys above works anywhere.');
-    return;
+    showMsg(micErrorText(e));
+    if (!$('micMsg').hidden) $('micMsg').scrollIntoView({block: 'nearest', behavior: 'smooth'});
+    return false;
   }
   const src = ac.createMediaStreamSource(stream);
   analyser = ac.createAnalyser(); analyser.fftSize = 4096; analyser.smoothingTimeConstant = 0;
   src.connect(analyser);
   abuf = new Float32Array(analyser.fftSize);
-  tracker = makeTracker(m => { if (performance.now() >= mutedUntil) onNote(m); });
+  tracker = makeTracker(m => { if (performance.now() < mutedUntil) return; if (setup) setupNote(m); else onNote(m); });
   listening = true; keepAwake(true);
   if ($('fb').textContent === startTip) setFb('', '');
   $('micBtn').textContent = 'Stop listening'; $('micBtn').classList.add('live');
   calibrate();
   loop();
+  return true;
 }
 function calibrate(){ calib = {until: performance.now() + 700, vals: []}; $('heard').textContent = 'Hush, measuring…'; }
 function stopMic(){
@@ -468,15 +491,118 @@ function loop(){
       floor = Math.max(0.0006, v[Math.floor(v.length / 2)] || 0.002);
       calib = null; $('heard').textContent = 'Listening…';
       $('gateMark').style.left = dbPct(gateNow()) + '%';
+      if (setup) setupReady();
     }
     return;
   }
+  if (setup) setupFrame(w.rms, now);
   const gate = gateNow();
   const est = w.rms > gate ? yin(w.x, w.srd) : null;
   if (est && est.clarity > 0.7) $('heard').textContent = 'Hearing ' + midiName(Math.round(est.midi));
   else if (w.rms <= gate) $('heard').textContent = 'Listening…';
   tracker.frame(now / 1000, w.rms, est, gate, w.hf, w.spec, w.srd);
 }
+
+/* ---------- sound check: play middle C, confirm it's heard, set sensitivity ---------- */
+let setup = null;
+function setupFb(text, cls){ const el = $('setupFb'); el.textContent = text; el.className = 'fb' + (cls ? ' ' + cls : ''); }
+async function openSetup(){
+  if (!listening){ const ok = await startMic(); if (!ok) return; }
+  setup = {hits: 0, wrong: 0, peaks: [], lvl: [], start: performance.now(), ready: false, hinted: false, done: false};
+  $('setupHits').querySelectorAll('span').forEach(x => x.classList.remove('on'));
+  $('setupMsg').textContent = 'Measuring the room. Stay quiet for a moment…';
+  setupFb('', ''); $('setupDone').hidden = true; $('setupSkip').hidden = false;
+  openSheet('setup');
+  calibrate();
+}
+function setupReady(){
+  setup.ready = true; setup.start = performance.now();
+  $('setupMsg').textContent = 'Now play middle C three times, one at a time. It’s the white key just left of the two black keys nearest the middle of your keyboard.';
+  $('setupGate').style.left = dbPct(gateNow()) + '%';
+}
+function setupFrame(rms, now){
+  $('setupLvl').style.width = dbPct(rms) + '%';
+  setup.lvl.push([now, rms]); while (setup.lvl.length && now - setup.lvl[0][0] > 6000) setup.lvl.shift();
+  if (setup.ready && !setup.done && !setup.hits && !setup.hinted && now - setup.start > 12000){
+    setup.hinted = true;
+    const loudest = Math.max(...setup.lvl.map(x => x[1]));
+    setupFb(loudest < gateNow() ? 'It isn’t hearing anything yet. Turn the keyboard up, or move the phone closer to its speakers.' : 'It hears sound but no clear notes yet. Play one key at a time and let it ring for a moment.', 'bad');
+  }
+}
+function setupNote(m){
+  if (!setup.ready || setup.done) return;
+  const now = performance.now();
+  const peak = Math.max(0, ...setup.lvl.filter(x => now - x[0] < 600).map(x => x[1]));
+  if (pcOf(m) === 0){
+    setup.peaks.push(peak);
+    const dots = $('setupHits').querySelectorAll('span'); if (dots[setup.hits]) dots[setup.hits].classList.add('on');
+    setup.hits++;
+    setupFb(m === 60 ? 'Heard middle C.' : `Heard ${midiName(m)}. That’s a C, just not the middle one, which still counts.`, 'ok');
+    if (setup.hits >= 3) finishSetup();
+  } else {
+    setup.wrong++;
+    setupFb(`That sounded like ${midiName(m, false)}. Middle C is the white key just left of the two black keys.`, 'bad');
+  }
+}
+function finishSetup(){
+  setup.done = true;
+  const p = setup.peaks.slice().sort((a, b) => a - b)[setup.peaks.length >> 1];
+  // put the gate halfway (on a log scale) between the room's noise and a soft note, within the slider's range
+  const mult = Math.max(2, Math.min(11, Math.sqrt(3 * floor * 0.12 * p) / floor));
+  settings.sens = Math.max(1, Math.min(10, Math.round(12 - mult)));
+  store.set('settings', settings); $('sSens').value = settings.sens; $('sensOut').textContent = settings.sens;
+  $('gateMark').style.left = dbPct(gateNow()) + '%';
+  const faint = p < Math.max(floor * 20, 0.015);
+  $('setupMsg').textContent = faint
+    ? 'It can hear your keyboard, but only just. For better results turn the keyboard up or move the phone a little closer, then run the sound check again from Settings.'
+    : 'Your keyboard comes through clearly. You’re all set.';
+  setupFb(`Mic sensitivity is set to ${settings.sens}. You can change it any time in Settings.`, 'ok');
+  $('setupDone').hidden = false; $('setupSkip').hidden = true;
+  store.set('setupDone', true);
+}
+function closeSetup(){ setup = null; closeSheet('setup'); }
+
+/* ---------- first-run intro ---------- */
+let introStep = 0;
+function showIntroStep(i){
+  introStep = i;
+  $('intro').querySelectorAll('section[data-step]').forEach(sec => { sec.hidden = +sec.dataset.step !== i; });
+  $('intro').querySelectorAll('.steps i').forEach((d, k) => d.classList.toggle('on', k <= i));
+  $('introBack').hidden = i === 0;
+  $('introNext').textContent = i < 2 ? 'Next' : 'Turn on the mic';
+  $('introSkip').textContent = i < 2 ? 'Skip' : 'Not now';
+}
+function openIntro(){ showIntroStep(0); openSheet('intro'); $('introNext').focus(); }
+function finishIntro(){ store.set('introDone', true); closeSheet('intro'); }
+
+/* ---------- backups ---------- */
+function backupText(){ return JSON.stringify({app: 'key-coach', version: 1, saved: new Date().toISOString(), songs: custom, best, settings}); }
+function backupMsg(text){ $('backupMsg').textContent = text; }
+function restoreFrom(text){
+  let d;
+  try { d = JSON.parse(text); } catch (e) { return 'That isn’t a Key Coach backup. It should start with {"app":"key-coach".'; }
+  if (!d || d.app !== 'key-coach') return 'That isn’t a Key Coach backup.';
+  let added = 0, updated = 0, scores = 0;
+  for (const sng of Array.isArray(d.songs) ? d.songs : []){
+    if (!sng || typeof sng.id !== 'string' || typeof sng.title !== 'string' || typeof sng.src !== 'string') continue;
+    if (!parseNotes(sng.src).notes.length) continue;
+    const clean = {id: sng.id.slice(0, 40), title: sng.title.slice(0, 120), src: sng.src.slice(0, 20000), blurb: 'Your song'};
+    const i = custom.findIndex(c => c.id === clean.id);
+    if (i >= 0){ custom[i] = clean; updated++; } else { custom.push(clean); added++; }
+  }
+  if (d.best && typeof d.best === 'object') for (const [k, v] of Object.entries(d.best)){
+    if (typeof v === 'number' && v >= 0 && v <= 100 && (best[k] === undefined || v > best[k])){ best[k] = v; scores++; }
+  }
+  store.set('songs', custom); store.set('best', best);
+  if (song) loadSong(song.id);
+  return `Restored ${added} new song${added === 1 ? '' : 's'}` + (updated ? `, updated ${updated}` : '') + ` and ${scores} best score${scores === 1 ? '' : 's'}.`;
+}
+
+/* ---------- offline support (only where service workers are allowed) ---------- */
+try {
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost'))
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+} catch (e) {}
 
 /* ---------- recording check ---------- */
 function decode(ab){
@@ -515,7 +641,7 @@ function showCheck(events){
 
 /* ---------- library and editor ---------- */
 function openSheet(id){ $(id).hidden = false; document.body.style.overflow = 'hidden'; const c = $(id).querySelector('.x'); if (c) c.focus(); }
-function closeSheet(id){ $(id).hidden = true; if ($('lib').hidden && $('editor').hidden && $('fsHelp').hidden) document.body.style.overflow = ''; }
+function closeSheet(id){ $(id).hidden = true; if (['lib', 'editor', 'fsHelp', 'intro', 'setup', 'restore'].every(x => $(x).hidden)) document.body.style.overflow = ''; }
 function renderLib(){
   const groups = {};
   allSongs().forEach(s => (groups[s.group] = groups[s.group] || []).push(s));
@@ -587,7 +713,7 @@ $('songBtn').addEventListener('click', () => { renderLib(); openSheet('lib'); })
 $('libClose').addEventListener('click', () => closeSheet('lib'));
 $('edClose').addEventListener('click', () => closeSheet('editor'));
 ['lib', 'editor'].forEach(id => $(id).addEventListener('click', e => { if (e.target.id === id) closeSheet(id); }));
-document.addEventListener('keydown', e => { if (e.key === 'Escape'){ closeSheet('lib'); closeSheet('editor'); closeSheet('fsHelp'); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape'){ ['lib', 'editor', 'fsHelp', 'restore'].forEach(closeSheet); if (setup) closeSetup(); if (!$('intro').hidden) finishIntro(); } });
 $('libList').addEventListener('click', e => {
   const ed = e.target.closest('[data-edit]');
   if (ed){ e.stopPropagation(); openEditor(custom.find(c => c.id === ed.dataset.edit)); return; }
@@ -634,6 +760,7 @@ $('micBtn').addEventListener('click', () => listening ? stopMic() : startMic());
 $('fsBtn').addEventListener('click', toggleFull);
 $('fsHelpClose').addEventListener('click', () => closeSheet('fsHelp'));
 $('fsHelp').addEventListener('click', e => { if (e.target.id === 'fsHelp') closeSheet('fsHelp'); });
+$('restore').addEventListener('click', e => { if (e.target.id === 'restore') closeSheet('restore'); });
 $('hearBtn').addEventListener('click', () => {
   if (mode === 'free'){ playSeq(freeHist.slice(-24), (i, n) => { if (n) flash(n.midi, 'on', 300); }); return; }
   const start = (mode === 'practice' && !done) ? pos : 0;
@@ -648,6 +775,44 @@ $('againBtn').addEventListener('click', () => { reset(true); render(); });
 $('nextBtn').addEventListener('click', () => {
   const list = allSongs(), i = list.findIndex(s => s.id === song.id);
   loadSong(list[(i + 1) % list.length].id);
+});
+$('setupBtn').addEventListener('click', () => openSetup());
+$('introBtn').addEventListener('click', () => openIntro());
+$('setupClose').addEventListener('click', closeSetup);
+$('setupSkip').addEventListener('click', closeSetup);
+$('setupDone').addEventListener('click', () => { closeSetup(); setFb('', ''); });
+$('introNext').addEventListener('click', async () => {
+  if (introStep < 2){ showIntroStep(introStep + 1); return; }
+  finishIntro(); await openSetup();
+});
+$('introBack').addEventListener('click', () => showIntroStep(Math.max(0, introStep - 1)));
+$('introSkip').addEventListener('click', finishIntro);
+$('noticeClose').addEventListener('click', () => { $('notice').hidden = true; });
+$('backupDl').addEventListener('click', () => {
+  try {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([backupText()], {type: 'application/json'}));
+    a.download = 'key-coach-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    backupMsg('Backup saved to your downloads. If nothing appeared, use Copy as text instead.');
+  } catch (e) { backupMsg('Couldn’t download here. Use Copy as text instead.'); }
+});
+$('backupCopy').addEventListener('click', () => {
+  const p = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(backupText()) : Promise.reject();
+  p.then(() => backupMsg('Copied. Paste it into a note or an email to yourself to keep it safe.'))
+   .catch(() => backupMsg('Couldn’t copy here. Use Download backup instead.'));
+});
+$('backupRestore').addEventListener('click', () => { $('restoreMsg').textContent = ''; $('restoreText').value = ''; openSheet('restore'); });
+$('restoreClose').addEventListener('click', () => closeSheet('restore'));
+$('restoreFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const msg = restoreFrom(await f.text()); $('restoreMsg').textContent = msg;
+  if (msg.startsWith('Restored')){ closeSheet('restore'); backupMsg(msg); }
+});
+$('restoreGo').addEventListener('click', () => {
+  const msg = restoreFrom($('restoreText').value.trim()); $('restoreMsg').textContent = msg;
+  if (msg.startsWith('Restored')){ closeSheet('restore'); backupMsg(msg); }
 });
 $('recalBtn').addEventListener('click', () => { if (listening) calibrate(); else showMsg('Start listening first, then re-measure.', true); });
 
@@ -674,4 +839,6 @@ syncFs();
 if (standalone() || custom.length) keepStorage();
 mode = store.get('mode', 'practice') === 'free' ? 'free' : 'practice';
 loadSong(store.get('last', 'mary'));
+if (inAppBrowser){ $('noticeText').textContent = 'This app’s built-in browser can’t use the microphone, so Key Coach can’t hear you here. ' + openInBrowserText; $('notice').hidden = false; }
+if (!store.get('introDone', false)) openIntro();
 }

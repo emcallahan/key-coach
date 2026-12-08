@@ -8,6 +8,7 @@ async def main():
             '--use-file-for-fake-audio-capture=' + __import__('os').path.abspath('test/mic_mary.wav') + '%noloop',
             '--autoplay-policy=no-user-gesture-required'])
         ctx = await b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, has_touch=False)
+        await ctx.add_init_script("localStorage.setItem('kc.introDone','true')")
         await ctx.grant_permissions(['microphone'])
         pg = await ctx.new_page()
         errs = []
