@@ -417,7 +417,8 @@ function setLoop(a, b){
   stopAlong(true);
   loop = {a, b, passes: 0, cleanRun: 0}; loopSel = null;
   reset();
-  setFb(style === 'along' ? 'Tap Start to play the looped part.' : `Looping notes ${a + 1} to ${b + 1}. Start on the blue key.`, '');
+  const whole = a === 0 && b === notes.length - 1;
+  setFb(style === 'along' ? 'Tap Start to play the looped part.' : whole ? 'Looping the whole song. Start on the blue key.' : `Looping notes ${a + 1} to ${b + 1}. Start on the blue key.`, '');
   render();
 }
 function clearLoop(){ stopAlong(true); loop = null; loopSel = null; reset(); render(); }
@@ -438,7 +439,7 @@ function renderOptions(){
   $('speedBox').hidden = style !== 'along';
   $('paTempo').value = settings.paTempo; $('paTempoOut').textContent = settings.paTempo + ' bpm';
   $('loopBtn').hidden = !!loop;
-  $('loopBtn').textContent = loopSel ? 'Cancel' : 'Loop a part';
+  $('loopBtn').textContent = 'Loop a part';
   $('loopStatus').hidden = !loop;
   if (loop) $('loopText').textContent = `Notes ${loop.a + 1}–${loop.b + 1}` + (loop.passes ? ` · ${loop.passes} pass${loop.passes === 1 ? '' : 'es'}` : '');
 }
@@ -904,7 +905,7 @@ function showCheck(events){
 
 /* ---------- library and editor ---------- */
 function openSheet(id){ $(id).hidden = false; document.body.style.overflow = 'hidden'; const c = $(id).querySelector('.x'); if (c) c.focus(); }
-function closeSheet(id){ $(id).hidden = true; if (['lib', 'editor', 'fsHelp', 'intro', 'setup', 'restore'].every(x => $(x).hidden)) document.body.style.overflow = ''; }
+function closeSheet(id){ $(id).hidden = true; if (['lib', 'editor', 'fsHelp', 'intro', 'setup', 'restore', 'loopPick'].every(x => $(x).hidden)) document.body.style.overflow = ''; }
 function renderLib(){
   const groups = {};
   allSongs().forEach(s => (groups[s.group] = groups[s.group] || []).push(s));
@@ -977,7 +978,7 @@ $('songBtn').addEventListener('click', () => { renderLib(); openSheet('lib'); })
 $('libClose').addEventListener('click', () => closeSheet('lib'));
 $('edClose').addEventListener('click', () => closeSheet('editor'));
 ['lib', 'editor'].forEach(id => $(id).addEventListener('click', e => { if (e.target.id === id) closeSheet(id); }));
-document.addEventListener('keydown', e => { if (e.key === 'Escape'){ ['lib', 'editor', 'fsHelp', 'restore'].forEach(closeSheet); if (setup) closeSetup(); if (!$('intro').hidden) finishIntro(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape'){ ['lib', 'editor', 'fsHelp', 'restore', 'loopPick'].forEach(closeSheet); if (setup) closeSetup(); if (!$('intro').hidden) finishIntro(); } });
 $('libList').addEventListener('click', e => {
   const ed = e.target.closest('[data-edit]');
   if (ed){ e.stopPropagation(); openEditor(custom.find(c => c.id === ed.dataset.edit)); return; }
@@ -1015,11 +1016,6 @@ $('bigNote').addEventListener('click', () => {
 $('strip').addEventListener('click', e => {
   const c = e.target.closest('.chip'); if (!c) return;
   const i = +c.dataset.i;
-  if (loopSel && mode === 'practice'){
-    if (loopSel.a === null){ loopSel.a = i; renderStrip(); setFb('Now tap the last note of the part.', ''); }
-    else setLoop(loopSel.a, i);
-    return;
-  }
   if (mode === 'free'){ const n = freeHist[i]; if (n){ playNow(n.midi); flash(n.midi, 'on', 600); } return; }
   const n = notes[i]; if (!n) return;
   playNow(n.midi); flash(n.midi, 'on', 900); centerKey(n.midi, true);
@@ -1064,12 +1060,44 @@ function setStyle(s){
 $('styleWait').addEventListener('click', () => setStyle('wait'));
 $('styleAlong').addEventListener('click', () => setStyle('along'));
 $('paTempo').addEventListener('input', e => { settings.paTempo = +e.target.value; $('paTempoOut').textContent = settings.paTempo + ' bpm'; store.set('settings', settings); });
-$('loopBtn').addEventListener('click', () => {
-  if (loopSel){ loopSel = null; setFb('', ''); render(); return; }
-  stopAlong(true); loopSel = {a: null};
-  setFb('Tap the first note of the part you want to loop, in the row of notes above.', '');
-  render();
+/* loop picker: works in any orientation */
+let lpPick = {a: null, b: null};
+function renderLoopPicker(){
+  const {a, b} = lpPick, lo = a === null ? -1 : Math.min(a, b === null ? a : b), hi = a === null ? -1 : Math.max(a, b === null ? a : b);
+  $('lpNotes').innerHTML = notes.map((n, i) => {
+    const cls = (i === a || i === b) ? ' end' : (i > lo && i < hi ? ' in' : '');
+    return `<button class="chip${cls}" data-i="${i}" aria-label="Note ${i + 1}, ${esc(noteName(n))}"><small>${i + 1}</small>${esc(letterOf(n))}<sub>${n.o}</sub></button>`;
+  }).join('');
+  const go = $('lpGo');
+  if (a !== null && b !== null){ go.disabled = false; go.textContent = `Loop notes ${lo + 1}–${hi + 1}`; }
+  else { go.disabled = true; go.textContent = a === null ? 'Pick a part' : 'Now tap the last note'; }
+}
+function openLoopPicker(){
+  stopAlong(true);
+  lpPick = {a: null, b: null};
+  const here = Math.min(pos, notes.length - 1);
+  $('lpFrom').textContent = `Quick picks, starting from the note you’re on (note ${here + 1}, ${letterOf(notes[here])}):`;
+  $('lpQuick').querySelector('[data-q="4"]').hidden = notes.length < 5;
+  $('lpQuick').querySelector('[data-q="8"]').hidden = notes.length < 9;
+  renderLoopPicker(); openSheet('loopPick');
+}
+$('loopBtn').addEventListener('click', openLoopPicker);
+$('lpClose').addEventListener('click', () => closeSheet('loopPick'));
+$('loopPick').addEventListener('click', e => { if (e.target.id === 'loopPick') closeSheet('loopPick'); });
+$('lpQuick').addEventListener('click', e => {
+  const q = e.target.closest('button[data-q]'); if (!q) return;
+  const here = Math.min(pos, notes.length - 1);
+  closeSheet('loopPick');
+  if (q.dataset.q === 'all') setLoop(0, notes.length - 1);
+  else setLoop(here, Math.min(notes.length - 1, here + (+q.dataset.q) - 1));
 });
+$('lpNotes').addEventListener('click', e => {
+  const c = e.target.closest('.chip'); if (!c) return;
+  const i = +c.dataset.i;
+  if (lpPick.a === null || lpPick.b !== null) lpPick = {a: i, b: null}; else lpPick.b = i;
+  renderLoopPicker();
+});
+$('lpGo').addEventListener('click', () => { if (lpPick.a === null || lpPick.b === null) return; closeSheet('loopPick'); setLoop(lpPick.a, lpPick.b); });
 $('loopClear').addEventListener('click', clearLoop);
 $('fbLink').addEventListener('click', () => {
   const body = ['What happened:', '', '', 'What you expected:', '', '', 'Your keyboard or piano:', '', '', '---',

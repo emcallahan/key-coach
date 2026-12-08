@@ -296,6 +296,12 @@ body[data-mode=progress] .housing,body[data-mode=progress] .controls,body[data-m
 .spark i{display:block;width:7px;border-radius:2px;background:var(--ok)}
 .recent{list-style:none;padding:0;margin:0}.recent li{padding:7px 0;border-bottom:1px solid var(--line);font-size:15px}
 .recent li span{color:var(--mute)}
+.lpnotes{display:flex;flex-wrap:wrap;gap:6px}
+.row.sticky{position:sticky;bottom:-24px;margin:12px 0 -24px;padding:10px 0 24px;background:linear-gradient(transparent,var(--bg) 14px)}
+.lpnotes .chip{min-width:44px;height:48px;flex-direction:column;display:flex;align-items:center;justify-content:center;gap:1px;line-height:1}
+.lpnotes .chip small{font-size:10px;color:var(--mute);font-weight:600}
+.lpnotes .chip.in{background:var(--blueSoft);border-color:var(--blue);color:var(--ink)}
+.lpnotes .chip.end{background:var(--blue);border-color:var(--blue);color:#fff}.lpnotes .chip.end small{color:#fff}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
@@ -406,7 +412,7 @@ body[data-mode=progress] .housing,body[data-mode=progress] .controls,body[data-m
       <h3>Reading bass clef</h3>
       <p>The bass clef holds the notes below middle C, usually played with your left hand. Its lines from the bottom are G, B, D, F, A (Good Boys Do Fine Always) and its spaces are A, C, E, G (All Cows Eat Grass). The clef's two dots sit either side of the F line. On the grand staff, middle C is the short line between the two staffs, belonging to both.</p>
       <h3>Play along and loops</h3>
-      <p>Wait for me is the default: the app waits on each note until you play it. Play along moves through the song at the speed you set, after a four-beat count-in, and scores each note as on time, early, late or missed. Loop a part repeats just the notes you pick, in either style, so you can drill a tricky bit.</p>
+      <p>Wait for me is the default: the app waits on each note until you play it. Play along moves through the song at the speed you set, after a four-beat count-in, and scores each note as on time, early, late or missed. Loop a part repeats just the notes you pick, in either style, so you can drill a tricky bit: choose the next 4 or 8 notes from where you are, the whole song, or tap the first and last note yourself. In Wait for me it starts the part over each time you finish it and counts your clean passes.</p>
       <h3>Adding your own songs</h3>
       <p>Open the song list and choose Add your own song. Type notes like <code>E4 D4 C4 D4 E4 E4 E4:2</code>, where C4 is middle C, <code>F#4</code> or <code>Bb3</code> are black keys, and <code>:2</code> or <code>:0.5</code> make a note longer or shorter. You can also import a MIDI file and the app pulls out the melody.</p>
       <p>Your songs, scores and settings are saved on this device only. For a Home Screen icon, use Share then Add to Home Screen on iPhone, or the ⋮ menu then Add to Home screen on Android. On iPhone the Home Screen app keeps its own storage, separate from Safari, so add your songs from there.</p>
@@ -461,6 +467,17 @@ body[data-mode=progress] .housing,body[data-mode=progress] .controls,body[data-m
     <textarea class="t" id="restoreText" rows="5"></textarea>
     <p class="err" id="restoreMsg" aria-live="polite"></p>
     <div class="row end"><button class="btn primary" id="restoreGo">Restore</button></div>
+  </div>
+</div>
+
+<div class="sheet" id="loopPick" hidden role="dialog" aria-modal="true" aria-labelledby="lpTitle">
+  <div class="card">
+    <div class="cardhead"><h2 id="lpTitle">Loop a part</h2><button class="x" id="lpClose" aria-label="Close">×</button></div>
+    <p class="mute" id="lpFrom">Quick picks, starting from the note you’re on:</p>
+    <div class="row" id="lpQuick"><button class="btn" data-q="4">Next 4 notes</button><button class="btn" data-q="8">Next 8 notes</button><button class="btn" data-q="all">Whole song</button></div>
+    <p style="margin:16px 0 8px">Or pick your own: tap the first note of the part, then the last.</p>
+    <div class="lpnotes" id="lpNotes"></div>
+    <div class="row end sticky"><button class="btn primary" id="lpGo" disabled>Pick a part</button></div>
   </div>
 </div>
 
